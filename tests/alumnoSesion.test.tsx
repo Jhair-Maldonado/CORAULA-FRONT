@@ -129,7 +129,8 @@ for (const [role, portal] of [['DOCENTE', '/docente'], ['APODERADO', '/padre'], 
 }
 
 test('ESTUDIANTE ve el contenido y el nombre y la sección salen de GET /v1/student/me', async () => {
-  await inPortal({ token: 'ESTUDIANTE', me: meOk }, run => {
+  // Una vista que aún usa datos de demostración (#173): conserva el aviso. /alumno y /alumno/horario ya no lo muestran (#171, #172).
+  await inPortal({ token: 'ESTUDIANTE', me: meOk, pathname: '/alumno/calificaciones' }, run => {
     assert.match(run.text, /contenido-del-portal/);
     assert.match(run.text, /Luz Prueba Demo/);
     assert.match(run.text, /5\.° de Secundaria · Sección B/);

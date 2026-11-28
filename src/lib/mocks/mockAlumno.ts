@@ -1,31 +1,13 @@
 // src/lib/mocks/mockAlumno.ts
 import {
-  AlumnoPerfil,
   CalificacionesAlumnoData,
   ResumenAsistenciaAlumno,
-  HorarioAlumnoData,
   MaterialesAlumnoData,
-  ContactoDocenteAlumno,
-  ResumenDashboardAlumno
+  ContactoDocenteAlumno
 } from '@/types/alumno';
 
-export const MOCK_ALUMNO_PERFIL: AlumnoPerfil = {
-  id: 'alu-rodrigo-2026',
-  nombres: 'Rodrigo',
-  apellidos: 'Mendoza Torres',
-  nombreCompleto: 'Rodrigo Mendoza Torres',
-  dni: '74128905',
-  codigoEstudiante: 'SM-2026-5B-14',
-  grado: '5to de Secundaria',
-  seccion: 'B',
-  aula: 'Aula 204 (Pabellón B)',
-  nivel: 'Secundaria',
-  anioLectivo: '2026',
-  fotoUrl: 'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?w=150&auto=format&fit=crop&q=80',
-  promedioPonderado: 16.8,
-  porcentajeAsistencia: 96.4,
-  estadoMatricula: 'Matrícula Activa'
-};
+/** Identificador del alumno de demostración en los mensajes simulados. */
+export const MOCK_ALUMNO_ID = 'alu-rodrigo-2026';
 
 // PANTALLA 3: CALIFICACIONES (REPLICA EXACTA DE LA IMAGEN DE REFERENCIA)
 export const MOCK_CALIFICACIONES_ALUMNO: CalificacionesAlumnoData = {
@@ -156,72 +138,6 @@ export const MOCK_ASISTENCIA_ALUMNO: ResumenAsistenciaAlumno = {
       metodo: 'Huella Biométrica',
       estado: 'Puntual',
       observacion: 'Ingreso regular'
-    }
-  ]
-};
-
-// PANTALLA 4: HORARIO
-export const MOCK_HORARIO_ALUMNO: HorarioAlumnoData = {
-  semanaLectiva: '08 - 12 de Septiembre',
-  periodo: 'Segundo Semestre',
-  turno: 'Turno Mañana (08:00 - 14:00)',
-  aula: 'Aula 204 (Pabellón B)',
-  proximaClase: {
-    curso: 'Matemática',
-    docente: 'Prof. Marco Aurelio · Tutor',
-    horario: 'Viernes · 08:00 - 09:30 AM',
-    aula: 'Aula 204 (Pabellón B)',
-    materialesRequeridos: [
-      'Cuaderno cuadriculado de trabajo',
-      'Calculadora científica',
-      'Guía N° 4 impresa o digital'
-    ]
-  },
-  bloques: [
-    {
-      id: 'blq-01',
-      horaInicio: '08:00',
-      horaFin: '09:30',
-      rangoHora: '08:00 - 09:30',
-      lunes: 'Matemática',
-      martes: 'Comunicación',
-      miercoles: 'Ciencia y Tec.',
-      jueves: 'Historia',
-      viernes: 'Matemática'
-    },
-    {
-      id: 'blq-receso',
-      horaInicio: '09:30',
-      horaFin: '10:00',
-      rangoHora: '09:30 - 10:00',
-      lunes: 'RECESO',
-      martes: 'RECESO',
-      miercoles: 'RECESO',
-      jueves: 'RECESO',
-      viernes: 'RECESO',
-      esReceso: true
-    },
-    {
-      id: 'blq-02',
-      horaInicio: '10:00',
-      horaFin: '11:30',
-      rangoHora: '10:00 - 11:30',
-      lunes: 'Comunicación',
-      martes: 'Inglés',
-      miercoles: 'Matemática',
-      jueves: 'Ciencia y Tec.',
-      viernes: 'Comunicación'
-    },
-    {
-      id: 'blq-03',
-      horaInicio: '11:30',
-      horaFin: '13:00',
-      rangoHora: '11:30 - 13:00',
-      lunes: 'Ciencia y Tec.',
-      martes: 'Historia',
-      miercoles: 'Inglés',
-      jueves: 'Tutoría Escolar',
-      viernes: 'Inglés'
     }
   ]
 };
@@ -415,78 +331,3 @@ export const MOCK_MENSAJES_DOCENTES: ContactoDocenteAlumno[] = [
     ]
   }
 ];
-
-// PANTALLA 1: RESUMEN DASHBOARD
-export const MOCK_RESUMEN_DASHBOARD_ALUMNO: ResumenDashboardAlumno = {
-  perfil: MOCK_ALUMNO_PERFIL,
-  kpis: {
-    promedioPonderado: 16.8,
-    asistenciaGeneral: 96.4,
-    tareasCompletadas: 28,
-    tareasTotales: 30,
-    cursosInscritos: 5
-  },
-  cursos: [
-    {
-      curso: 'Matemática',
-      docente: 'Prof. Marco Aurelio',
-      horasSemanales: '6 hrs/sem',
-      promedio: 17.0,
-      estado: 'Aprobado'
-    },
-    {
-      curso: 'Comunicación',
-      docente: 'Prof. Elena Valdivia',
-      horasSemanales: '5 hrs/sem',
-      promedio: 17.1,
-      estado: 'Aprobado'
-    },
-    {
-      curso: 'Ciencia y Tecnología',
-      docente: 'Prof. Carlos Rivas',
-      horasSemanales: '5 hrs/sem',
-      promedio: 16.0,
-      estado: 'Aprobado'
-    },
-    {
-      curso: 'Historia',
-      docente: 'Prof. Andrés Morales',
-      horasSemanales: '4 hrs/sem',
-      promedio: 17.8,
-      estado: 'Aprobado'
-    },
-    {
-      curso: 'Inglés',
-      docente: 'Prof. Sarah Johnson',
-      horasSemanales: '4 hrs/sem',
-      promedio: 17.0,
-      estado: 'Aprobado'
-    }
-  ],
-  proximasActividades: [
-    {
-      id: 'act-01',
-      titulo: 'Práctica de Geometría Espacial',
-      curso: 'Matemática',
-      docente: 'Prof. Marco Aurelio',
-      fechaLimite: 'HOY · 23:59 PM',
-      urgente: true
-    },
-    {
-      id: 'act-02',
-      titulo: 'Ensayo de Literatura Peruana',
-      curso: 'Comunicación',
-      docente: 'Prof. Elena Valdivia',
-      fechaLimite: 'MAÑANA · 10:00 AM',
-      urgente: false
-    },
-    {
-      id: 'act-03',
-      titulo: 'Laboratorio: Reacciones Químicas',
-      curso: 'Ciencia y Tecnología',
-      docente: 'Prof. Carlos Rivas',
-      fechaLimite: 'VIERNES · 08:30 AM',
-      urgente: false
-    }
-  ]
-};

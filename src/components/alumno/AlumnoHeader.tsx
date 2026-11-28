@@ -19,14 +19,14 @@ export const AlumnoHeader: React.FC<AlumnoHeaderProps> = ({
     <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 px-2 ${className}`}>
       <div>
         {eyebrow && (
-          <span className="text-[8px] font-bold text-[#6B7280] tracking-wider uppercase mb-1 block">
+          <span className="text-[8px] font-bold text-muted tracking-wider uppercase mb-1 block">
             {eyebrow}
           </span>
         )}
-        <h1 className="text-[14px] font-black text-[#111827] uppercase tracking-wider">
+        <h1 className="text-[14px] font-black text-ink uppercase tracking-wider">
           {title}
         </h1>
-        <p className="text-[10px] text-[#6B7280] font-medium mt-1">
+        <p className="text-[10px] text-muted font-medium mt-1">
           {subtitle}
         </p>
       </div>

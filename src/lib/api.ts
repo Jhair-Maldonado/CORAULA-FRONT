@@ -29,23 +29,18 @@ import {
 } from './mocks/mockPadres';
 
 import {
-  AlumnoPerfil,
   CalificacionesAlumnoData,
   ResumenAsistenciaAlumno,
-  HorarioAlumnoData,
   MaterialesAlumnoData,
-  ContactoDocenteAlumno,
-  ResumenDashboardAlumno
+  ContactoDocenteAlumno
 } from '@/types/alumno';
 
 import {
-  MOCK_ALUMNO_PERFIL,
+  MOCK_ALUMNO_ID,
   MOCK_CALIFICACIONES_ALUMNO,
   MOCK_ASISTENCIA_ALUMNO,
-  MOCK_HORARIO_ALUMNO,
   MOCK_MATERIALES_ALUMNO,
   MOCK_MENSAJES_DOCENTES,
-  MOCK_RESUMEN_DASHBOARD_ALUMNO
 } from './mocks/mockAlumno';
 
 import {
@@ -84,7 +79,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1
 // Retardo simulado para validar estados de carga (Loading skeleton / spinners)
 const mockDelay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// TODO(#171): migrar las vistas del alumno a httpClient y retirar getAuthToken/fetchWithAuth (clave coraula_token).
+// TODO(#176): getAuthToken, fetchWithAuth y la clave coraula_token siguen en uso (alumno: calificaciones, asistencia, materiales y mensajes; más funciones heredadas); se retiran junto con src/lib/api.ts.
 /**
  * Obtiene el token de autenticación almacenado en el navegador (cliente)
  */
@@ -441,30 +436,6 @@ export async function enviarMensajeChat(contactoId: string, texto: string): Prom
 // ==========================================
 
 /**
- * Obtiene el perfil completo del alumno autenticado
- */
-export async function getPerfilAlumno(): Promise<AlumnoPerfil> {
-  if (simulated('alumno')) {
-    await mockDelay(200);
-    return { ...MOCK_ALUMNO_PERFIL };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/perfil
-  return fetchWithAuth<AlumnoPerfil>('/alumno/perfil');
-}
-
-/**
- * Obtiene el resumen del dashboard del alumno (Pantalla 1)
- */
-export async function getResumenDashboardAlumno(): Promise<ResumenDashboardAlumno> {
-  if (simulated('alumno')) {
-    await mockDelay(300);
-    return { ...MOCK_RESUMEN_DASHBOARD_ALUMNO };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/dashboard
-  return fetchWithAuth<ResumenDashboardAlumno>('/alumno/dashboard');
-}
-
-/**
  * Obtiene el registro de calificaciones del alumno con desglose y tendencias (Pantalla 3)
  */
 export async function getCalificacionesAlumno(
@@ -501,18 +472,6 @@ export async function getAsistenciaAlumno(mes?: string): Promise<ResumenAsistenc
   const query = new URLSearchParams();
   if (mes) query.set('mes', mes);
   return fetchWithAuth<ResumenAsistenciaAlumno>(`/alumno/asistencia?${query.toString()}`);
-}
-
-/**
- * Obtiene el horario semanal de clases y próxima sesión (Pantalla 4)
- */
-export async function getHorarioAlumno(): Promise<HorarioAlumnoData> {
-  if (simulated('alumno')) {
-    await mockDelay(250);
-    return { ...MOCK_HORARIO_ALUMNO };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/horario
-  return fetchWithAuth<HorarioAlumnoData>('/alumno/horario');
 }
 
 /**
@@ -569,7 +528,7 @@ export async function enviarMensajeDocenteAlumno(
     if (docente) {
       const nuevo = {
         id: `msg-${Date.now()}`,
-        emisorId: MOCK_ALUMNO_PERFIL.id,
+        emisorId: MOCK_ALUMNO_ID,
         receptorId: docenteId,
         contenido: texto,
         hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

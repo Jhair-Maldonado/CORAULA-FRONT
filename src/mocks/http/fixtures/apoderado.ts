@@ -27,7 +27,8 @@ function validRange(from: unknown, to: unknown): from is string {
   return (Date.parse(to) - Date.parse(from)) / 86_400_000 + 1 <= MAX_RANGE_DAYS;
 }
 
-function report(store: MockStore, studentId: number, bimesterId: number) {
+/** Libreta publicada de un estudiante (GuardianBimesterReport); la comparte el portal del alumno. */
+export function report(store: MockStore, studentId: number, bimesterId: number) {
   const student = store.students.find(s => s.studentId === studentId)!;
   const section = store.sections.find(s => s.id === student.sectionId)!;
   const bimester = store.bimesters.find(b => b.id === bimesterId)!;

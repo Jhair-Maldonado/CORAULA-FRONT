@@ -39,11 +39,8 @@ test('NEXT_PUBLIC_USE_MOCKS=false: student and teacher chat functions return dem
   assert.equal(isMockDataEnabled(), false);
   const api = await import('../src/lib/api');
   requests.length = 0;
-  assert.ok((await api.getPerfilAlumno()).id);
-  assert.ok(await api.getResumenDashboardAlumno());
   assert.ok((await api.getCalificacionesAlumno('2026', 'Todos los cursos')).cursos.length > 0);
   assert.ok(await api.getAsistenciaAlumno('2026-10'));
-  assert.ok(await api.getHorarioAlumno());
   assert.ok((await api.getMaterialesAlumno('Todos los cursos', 'Todos los archivos')).materiales.length > 0);
   const docentes = await api.getMensajesDocentesAlumno();
   assert.ok(docentes.length > 0);
@@ -59,7 +56,7 @@ const studentSession = {
   login() {}, logout() {}, validateSession() {}, isSessionPhysicallyValid: () => true,
 } as unknown as React.ContextType<typeof AuthContext>;
 
-test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout always shows the notice', async () => {
+test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on the views still on demo data (not on /alumno or /alumno/horario)', async () => {
   await recordHttpClient();
   const { default: AlumnoLayout } = await import('../src/app/alumno/layout');
   requests.length = 0;

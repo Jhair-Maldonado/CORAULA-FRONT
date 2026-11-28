@@ -4,24 +4,6 @@ export type EstadoAsistenciaAlumno = 'Puntual' | 'Tardanza' | 'Justificada' | 'I
 
 export type EstadoCalificacion = 'Aprobado' | 'Desaprobado';
 
-export interface AlumnoPerfil {
-  id: string;
-  nombres: string;
-  apellidos: string;
-  nombreCompleto: string;
-  dni: string;
-  codigoEstudiante: string;
-  grado: string; // Ej: "5to de Secundaria"
-  seccion: string; // Ej: "B"
-  aula: string; // Ej: "Aula 204 (Pabellón B)"
-  nivel: 'Primaria' | 'Secundaria';
-  anioLectivo: string; // Ej: "2026"
-  fotoUrl?: string;
-  promedioPonderado: number;
-  porcentajeAsistencia: number;
-  estadoMatricula: 'Matrícula Activa' | 'Suspendido' | 'Retirado';
-}
-
 export interface CursoCalificacionAlumno {
   id: string;
   curso: string;
@@ -68,36 +50,6 @@ export interface ResumenAsistenciaAlumno {
   marcaciones: RegistroAsistenciaAlumno[];
 }
 
-export interface BloqueHorarioAlumno {
-  id: string;
-  horaInicio: string;
-  horaFin: string;
-  rangoHora: string; // Ej: "08:00 - 09:30"
-  lunes: string;
-  martes: string;
-  miercoles: string;
-  jueves: string;
-  viernes: string;
-  esReceso?: boolean;
-}
-
-export interface ProximaClaseAlumno {
-  curso: string;
-  docente: string;
-  horario: string;
-  aula: string;
-  materialesRequeridos: string[];
-}
-
-export interface HorarioAlumnoData {
-  semanaLectiva: string; // Ej: "08 - 12 de Septiembre"
-  periodo: string; // Ej: "Segundo Semestre"
-  turno: string; // Ej: "Turno Mañana (08:00 - 14:00)"
-  aula: string; // Ej: "Aula 204 (Pabellón B)"
-  proximaClase: ProximaClaseAlumno;
-  bloques: BloqueHorarioAlumno[];
-}
-
 export interface MaterialEstudioAlumno {
   id: string;
   titulo: string;
@@ -137,32 +89,4 @@ export interface ContactoDocenteAlumno {
   horaUltimoMensaje: string;
   mensajesNoLeidos: number;
   mensajes: MensajeChatAlumno[];
-}
-
-export interface ProximaActividadAlumno {
-  id: string;
-  titulo: string;
-  curso: string;
-  docente: string;
-  fechaLimite: string; // Ej: "HOY · 23:59 PM"
-  urgente?: boolean;
-}
-
-export interface ResumenDashboardAlumno {
-  perfil: AlumnoPerfil;
-  kpis: {
-    promedioPonderado: number;
-    asistenciaGeneral: number;
-    tareasCompletadas: number;
-    tareasTotales: number;
-    cursosInscritos: number;
-  };
-  cursos: {
-    curso: string;
-    docente: string;
-    horasSemanales: string;
-    promedio: number;
-    estado: EstadoCalificacion;
-  }[];
-  proximasActividades: ProximaActividadAlumno[];
 }

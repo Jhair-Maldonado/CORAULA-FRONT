@@ -10,6 +10,10 @@ import { StudentProfileProvider } from '@/components/alumno/StudentProfileContex
 import { AvisoModuloSimulado } from '@/components/ui/AvisoModuloSimulado';
 import { Menu } from 'lucide-react';
 
+/** Rutas del portal que ya muestran datos reales (FRONT #171 y #172): sin aviso de «módulo en construcción». */
+const REAL_DATA_PATHS: readonly string[] = ['/alumno', '/alumno/horario'];
+const hasRealData = (path: string | null): boolean => REAL_DATA_PATHS.includes((path ?? '').replace(/\/+$/, '') || '/');
+
 function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
 
@@ -24,12 +28,12 @@ function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="flex h-screen w-full bg-[#F3F4F6] font-sans overflow-hidden text-[#111827]">
+    <div className="flex h-screen w-full bg-canvas font-sans overflow-hidden text-ink">
       {/* Sidebar (Siempre visible en desktop) */}
       <AlumnoSidebar />
 
       {/* Contenedor Principal con Scroll */}
-      <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden custom-scrollbar relative bg-[#F8FAFC]">
+      <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden custom-scrollbar relative bg-slate-50">
         {/* Top Header Bar */}
         <header className="sticky top-0 z-40 bg-white border-b border-line shadow-sm flex justify-center shrink-0">
           <div className="w-full max-w-[1600px] px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -52,8 +56,8 @@ function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* Page Content */}
         <main className="flex-1 p-4 sm:p-6 w-full mx-auto pb-16 max-w-[1200px] flex flex-col">
-          {/* TODO(#171): las vistas del alumno aún usan datos de demostración; el encabezado ya consume /student/me. */}
-          <AvisoModuloSimulado activo={true} />
+          {/* El inicio y el horario ya leen /v1/student/*; el aviso sigue en las vistas con datos de demostración (#173, #174, #187, #176). */}
+          <AvisoModuloSimulado activo={!hasRealData(pathname)} />
           {children}
         </main>
       </div>

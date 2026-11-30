@@ -68,7 +68,7 @@ export default function TeacherAccountModal({ teacherId, onCancel, onCreated }: 
               className="px-3 py-2 border border-line rounded-xl text-sm font-normal min-h-10 focus-visible:outline-2 focus-visible:outline-accent" />
           </label>
           {validation && <p id="teacher-account-email-error" role="alert" className="text-xs text-rose-700">{validation}</p>}
-          <p className="text-xs text-muted">La contraseña inicial será el DNI del docente.</p>
+          <p className="text-xs text-muted">Esta cuenta no tiene contraseña inicial: para darle acceso usa «Restablecer contraseña», que envía una contraseña temporal al correo de la cuenta.</p>
           <div className="flex flex-wrap justify-end gap-2">
             <button type="button" onClick={onCancel} className={secondaryClass}>Cancelar</button>
             <button type="submit" className={primaryClass}>Continuar</button>

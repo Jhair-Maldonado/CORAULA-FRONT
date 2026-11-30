@@ -6,7 +6,6 @@ export interface StudentImportIssue {
 
 export interface StudentImportRowData {
   studentDni: string | null;
-  studentEmail: string | null;
   studentFirstNames: string | null;
   studentLastNamePaternal: string | null;
   studentLastNameMaternal: string | null;

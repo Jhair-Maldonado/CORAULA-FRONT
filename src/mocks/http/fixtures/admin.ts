@@ -17,6 +17,8 @@ import {
 } from './academico';
 
 const MANAGEMENT = ['ADMINISTRADOR', 'DIRECTIVO'] as const;
+// Réplica de AccountEmailPolicy del backend.
+const MOCK_ACCOUNT_EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 const DECISIONS: readonly JustificationDecisionRequest['decision'][] = ['APROBADA', 'RECHAZADA', 'OBSERVADA'];
 
 function summary(s: StudentDetailResponse): StudentSummaryResponse {
@@ -281,6 +283,39 @@ function accountState(action: keyof typeof ACCOUNT_REASONS): MockRoute {
   };
 }
 
+
+/** Motivo como lo valida el backend: obligatorio y de hasta 1000 caracteres; el @Valid fallido responde 400 sin `code`. */
+function assistanceReason(body: unknown): string | null {
+  const reason = asObject(body).reason;
+  return typeof reason === 'string' && reason.length <= 1000 && reason.trim() ? reason.trim() : null;
+}
+
+/** Cuenta de Secretaría o de docente con cuenta: `active` y `email` salen del almacén. */
+function assistanceAccount(store: MockStore, userId: number | null): { active: boolean; email: string; hasPerson: boolean } | null {
+  const staff = store.staff.find(a => a.userId === userId);
+  if (staff) return { active: staff.active, email: staff.email, hasPerson: staff.personId !== null };
+  const teacher = store.teachers.find(t => t.email && teacherUserId(t.id) === userId);
+  return teacher ? { active: teacher.accountActive, email: teacher.email!, hasPerson: true } : null;
+}
+
+/** POST /accounts/{userId}/unlock (204) y /password-reset (202): sin cuerpo; los errores llevan `code` como en BACK #163. */
+function accountAssistance(action: 'unlock' | 'password-reset'): MockRoute {
+  return {
+    method: 'POST', pattern: `/v1/management/accounts/:userId/${action}`, roles: ADMIN_ONLY,
+    handler: ({ store, params, body }) => {
+      // Como @Valid en el backend: el motivo se valida (400) antes de buscar la cuenta (404).
+      if (assistanceReason(body) === null) return fail(400, 'Los datos enviados no son válidos.');
+      const account = assistanceAccount(store, positiveInt(params.userId));
+      if (!account) return fail(404, 'La cuenta no existe.', 'ACCOUNT_NOT_FOUND');
+      if (!account.active) return fail(409, 'La cuenta está deshabilitada.', 'ACCOUNT_DISABLED');
+      if (action === 'unlock') return { status: 204 };
+      // La cuenta legada de Dirección (sin persona) simula un correo no apto para recibir la contraseña temporal.
+      if (!account.hasPerson) return fail(409, 'La cuenta no tiene un correo válido.', 'ACCOUNT_EMAIL_REQUIRED');
+      return { status: 202 };
+    },
+  };
+}
+
 const academicRoutes: MockRoute[] = [
   {
     method: 'GET', pattern: '/v1/management/courses/:courseId', roles: MANAGEMENT,
@@ -417,7 +452,7 @@ const academicRoutes: MockRoute[] = [
     },
   },
   {
-    method: 'GET', pattern: '/v1/management/audit', roles: MANAGEMENT,
+    method: 'GET', pattern: '/v1/management/audit', roles: ADMIN_ONLY,
     handler: ({ store, query }) => {
       const paging = pageParams(query);
       if (!paging) return fail(400, 'La paginación no es válida.', 'VALIDATION_ERROR');
@@ -433,7 +468,7 @@ const academicRoutes: MockRoute[] = [
     },
   },
   {
-    method: 'GET', pattern: '/v1/management/audit/:id', roles: MANAGEMENT,
+    method: 'GET', pattern: '/v1/management/audit/:id', roles: ADMIN_ONLY,
     handler: ({ store, params }) => { const e = store.audit.find(x => x.id === positiveInt(params.id)); return e ? ok(e) : fail(404, 'El evento de auditoría no existe.'); },
   },
   // Escrituras de los flujos restaurados en la épica #151 (perfil del alumno y del docente): se aplican en memoria.
@@ -629,6 +664,19 @@ const academicRoutes: MockRoute[] = [
   },
   accountState('deactivate'),
   accountState('reactivate'),
+  accountAssistance('unlock'),
+  accountAssistance('password-reset'),
+  {
+    // Sin cuerpo; 202 = encolado. Sin apoderado principal activo responde 409 (los alumnos 59 y 60 no tienen apoderados).
+    method: 'POST', pattern: '/v1/management/students/:studentId/credentials/resend', roles: ADMIN_ONLY,
+    handler: ({ store, params }) => {
+      const student = store.students.find(x => x.studentId === positiveInt(params.studentId));
+      if (!student) return fail(404, 'El alumno no existe.', 'STUDENT_NOT_FOUND');
+      if (student.studentStatus !== 'ACTIVE') return fail(409, 'El alumno no está activo.', 'STUDENT_ACCOUNT_NOT_AVAILABLE');
+      if (!student.guardians.some(g => g.primary && g.active)) return fail(409, 'No hay apoderado principal activo.', 'PRIMARY_GUARDIAN_NOT_AVAILABLE');
+      return { status: 202 };
+    },
+  },
   // Horario (#156): los bloques viven en el store y el choque se evalúa dentro del periodo de la sección.
   {
     method: 'POST', pattern: '/v1/management/schedules', roles: MANAGEMENT,
@@ -771,13 +819,30 @@ export const adminRoutes: MockRoute[] = [
       if (typeof b.dni !== 'string' || !/^\d{8}$/.test(b.dni) || typeof b.firstNames !== 'string' || !b.firstNames.trim() || typeof b.paternalLastName !== 'string' || !b.paternalLastName.trim()) {
         return fail(400, 'Revisa los datos del estudiante.', 'VALIDATION_ERROR');
       }
+      // BACK #163: el apoderado principal es obligatorio (persona nueva, con correo y relación válidos).
+      const g = asObject(b.primaryGuardian);
+      const guardianEmail = typeof g.email === 'string' ? g.email.trim().toLowerCase() : '';
+      if (typeof g.dni !== 'string' || !/^\d{8}$/.test(g.dni) || typeof g.firstNames !== 'string' || !g.firstNames.trim() || typeof g.paternalLastName !== 'string' || !g.paternalLastName.trim()
+        || !['FATHER', 'MOTHER', 'TUTOR', 'GUARDIAN', 'OTHER'].includes(String(g.relationship)) || !MOCK_ACCOUNT_EMAIL.test(guardianEmail) || guardianEmail.length > 255) {
+        return fail(400, 'Revisa los datos del estudiante y del apoderado principal.', 'VALIDATION_ERROR');
+      }
       if (store.students.some(s => s.dni === b.dni)) return fail(409, 'Ya existe un estudiante con ese DNI.');
+      if (guardianEmail in MOCK_USERS || store.teachers.some(t => t.email === guardianEmail) || store.staff.some(a => a.email === guardianEmail)) {
+        // El backend responde este 409 sin code (AccountEmailConflictException); el code solo aparece en la carrera de usuario_email_key.
+        return fail(409, 'El correo ya pertenece a otra cuenta.');
+      }
       const studentId = store.nextId();
       const created: StudentDetailResponse = {
         studentId, personId: store.nextId(), studentCode: null, dni: b.dni, firstNames: b.firstNames.trim(), paternalLastName: b.paternalLastName.trim(),
         maternalLastName: typeof b.maternalLastName === 'string' ? b.maternalLastName : null, birthDate: typeof b.birthDate === 'string' ? b.birthDate : null,
         studentStatus: 'ACTIVE', enrollmentId: null, enrollmentStatus: null, academicPeriodId: null, academicPeriodName: null, sectionId: null, level: null,
-        grade: null, sectionName: null, phone: typeof b.phone === 'string' ? b.phone : null, enrollmentDate: null, guardians: [],
+        grade: null, sectionName: null, phone: typeof b.phone === 'string' ? b.phone : null, enrollmentDate: null,
+        guardians: [{
+          guardianId: store.nextId(), personId: store.nextId(), dni: g.dni, firstNames: g.firstNames.trim(), paternalLastName: g.paternalLastName.trim(),
+          maternalLastName: typeof g.maternalLastName === 'string' && g.maternalLastName.trim() ? g.maternalLastName.trim() : null,
+          phone: typeof g.phone === 'string' && g.phone.trim() ? g.phone.trim() : null, relationship: g.relationship as GuardianSummaryResponse['relationship'],
+          primary: true, authorizedPickup: true, active: true,
+        }],
       };
       store.students.push(created);
       return ok(created, 201);

@@ -1,5 +1,5 @@
-import type { AdminStudent, AdminStudentDetail, GuardianCreateValues, StudentCreateValues, StudentEditValues } from '@/types/adminStudent';
-import type { CreateStudentGuardianRequest, CreateStudentRequest, EnrollmentStatus, GuardianRelationship, GuardianSummaryResponse, StudentDetailResponse, StudentLevel, StudentStatus, StudentSummaryResponse, UpdateStudentRequest } from '@/types/studentApi';
+import type { AdminStudent, AdminStudentDetail, GuardianCreateValues, PrimaryGuardianCreateValues, StudentCreateValues, StudentEditValues } from '@/types/adminStudent';
+import type { CreateStudentGuardianRequest, CreateStudentPrimaryGuardianRequest, CreateStudentRequest, EnrollmentStatus, GuardianRelationship, GuardianSummaryResponse, StudentDetailResponse, StudentLevel, StudentStatus, StudentSummaryResponse, UpdateStudentRequest } from '@/types/studentApi';
 import { isIsoDate, localToday } from '@/services/admin/enrollmentsService';
 
 export const studentLevelLabels: Record<StudentLevel, string> = { PRIMARY: 'Primaria', SECONDARY: 'Secundaria' };
@@ -107,9 +107,15 @@ export function studentEditValidation(values: StudentEditValues, original: Admin
 }
 
 export const studentCreateReason = 'Alta individual';
-export const emptyStudentCreateValues: StudentCreateValues = {
-  dni: '', firstNames: '', paternalLastName: '', maternalLastName: '', birthDate: '', phone: '',
+export const emptyPrimaryGuardianValues: PrimaryGuardianCreateValues = {
+  dni: '', firstNames: '', paternalLastName: '', maternalLastName: '', phone: '', relationship: '', email: '',
 };
+export const emptyStudentCreateValues: StudentCreateValues = {
+  dni: '', firstNames: '', paternalLastName: '', maternalLastName: '', birthDate: '', phone: '', primaryGuardian: emptyPrimaryGuardianValues,
+};
+export const maxGuardianEmailLength = 255;
+// Réplica de AccountEmailPolicy del backend (patrón y máximo de 255 caracteres).
+const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
 export function studentCreateValidation(values: StudentCreateValues): string | null {
   if (!/^\d{8}$/.test(values.dni.trim())) return 'El DNI debe tener exactamente 8 dígitos.';
@@ -120,15 +126,40 @@ export function studentCreateValidation(values: StudentCreateValues): string | n
   }
   if (!isIsoDate(values.birthDate)) return 'Ingresa una fecha de nacimiento válida.';
   if (values.birthDate > localToday()) return 'La fecha de nacimiento no puede ser futura.';
+  return primaryGuardianValidation(values.primaryGuardian);
+}
+
+// Límites de BACK #163 (PrimaryGuardianRequest): nombres y apellidos hasta 120, teléfono hasta 30, correo obligatorio hasta 255.
+export function primaryGuardianValidation(guardian: PrimaryGuardianCreateValues): string | null {
+  if (!/^\d{8}$/.test(guardian.dni.trim())) return 'Apoderado principal: el DNI debe tener exactamente 8 dígitos.';
+  if (!guardian.firstNames.trim() || !guardian.paternalLastName.trim()) return 'Apoderado principal: nombres y apellido paterno son obligatorios.';
+  const limits = { firstNames: 120, paternalLastName: 120, maternalLastName: 120, phone: 30 } as const;
+  for (const field of Object.keys(limits) as (keyof typeof limits)[]) {
+    if (guardian[field].trim().length > limits[field]) return 'Apoderado principal: nombres y apellidos admiten hasta 120 caracteres; el teléfono, hasta 30.';
+  }
+  if (!isGuardianRelationship(guardian.relationship)) return 'Apoderado principal: selecciona la relación con el alumno.';
+  const email = guardian.email.trim();
+  if (!email) return 'Apoderado principal: el correo es obligatorio; ahí se enviarán las credenciales.';
+  if (email.length > maxGuardianEmailLength || !emailPattern.test(email)) return 'Apoderado principal: ingresa un correo válido (hasta 255 caracteres).';
   return null;
 }
 
-// Empty optional fields travel as null; studentCode is never sent.
+// Los opcionales vacíos viajan como null; studentCode y el personId del apoderado nunca se envían.
 export function toCreateStudent(values: StudentCreateValues): CreateStudentRequest {
   return {
     dni: values.dni.trim(), firstNames: values.firstNames.trim(), paternalLastName: values.paternalLastName.trim(),
     maternalLastName: values.maternalLastName.trim() || null, birthDate: values.birthDate,
     phone: values.phone.trim() || null, reason: studentCreateReason,
+    primaryGuardian: toCreatePrimaryGuardian(values.primaryGuardian),
+  };
+}
+
+function toCreatePrimaryGuardian(guardian: PrimaryGuardianCreateValues): CreateStudentPrimaryGuardianRequest {
+  if (!isGuardianRelationship(guardian.relationship)) throw new Error('Relación de apoderado no válida.');
+  return {
+    dni: guardian.dni.trim(), firstNames: guardian.firstNames.trim(), paternalLastName: guardian.paternalLastName.trim(),
+    maternalLastName: guardian.maternalLastName.trim() || null, phone: guardian.phone.trim() || null,
+    relationship: guardian.relationship, email: guardian.email.trim().toLowerCase(),
   };
 }
 

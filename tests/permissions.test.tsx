@@ -139,8 +139,8 @@ test('la barra lateral muestra solo los ítems permitidos a cada rol', () => {
   const admin = sidebarLabels(auth('ADMINISTRADOR')).join('|');
   const directivo = sidebarLabels(auth('DIRECTIVO')).join('|');
   for (const item of ['Periodos', 'Justificaciones', 'Personal', 'Auditoría']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
-  for (const item of ['Periodos', 'Justificaciones', 'Auditoría']) assert.match(directivo, new RegExp(item), `DIRECTIVO ve ${item}`);
-  assert.doesNotMatch(directivo, /Personal/);
+  for (const item of ['Periodos', 'Justificaciones']) assert.match(directivo, new RegExp(item), `DIRECTIVO ve ${item}`);
+  assert.doesNotMatch(directivo, /Personal|Auditoría/);
   assert.match(directivo, /Dashboard/);
   assert.doesNotMatch(sidebarLabels(auth('ADMINISTRADOR', { sessionValid: false })).join('|'), /Personal/);
 });

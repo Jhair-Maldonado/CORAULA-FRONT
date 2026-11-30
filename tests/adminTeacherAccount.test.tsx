@@ -168,7 +168,8 @@ test('confirmation: cancel does not send; confirm sends once and shows the creat
 
     await act(async () => { pending.resolve(account(true)); });
     assert.equal(requests.length, 1);
-    assert.match(h.text(), /La contraseña inicial es el DNI del docente; pídele que la cambie\./);
+    assert.match(h.text(), /El docente recibe su acceso con «Restablecer contraseña»: se le enviará una contraseña temporal por correo\./);
+    assert.doesNotMatch(h.text(), /contraseña inicial es el DNI/);
     assert.match(h.text(), new RegExp(`Cuenta de acceso: ${email} · Cuenta activa`));
     assert.equal(h.button('Crear cuenta de acceso'), undefined);
   });
@@ -265,7 +266,7 @@ test('a failed re-read after creating the account can be retried', async () => {
   await view({ read, createAccount }, async h => {
     await h.click('Crear cuenta de acceso'); await h.type(email); await h.submit(); await h.click('Confirmar');
     assert.match(h.text(), /No se pudo actualizar el estado de la cuenta\./);
-    assert.match(h.text(), /La contraseña inicial es el DNI/);
+    assert.match(h.text(), /El docente recibe su acceso con «Restablecer contraseña»/);
     assert.doesNotMatch(h.text(), /PRIVATE/);
     await h.click('Actualizar estado');
     assert.equal(reads, 3);

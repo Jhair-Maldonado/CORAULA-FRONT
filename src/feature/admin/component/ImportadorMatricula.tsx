@@ -212,7 +212,7 @@ export default function ImportadorMatricula() {
                     <td className="p-3">
                       <p>{fullName(row.data.studentFirstNames, row.data.studentLastNamePaternal, row.data.studentLastNameMaternal)}</p>
                       <p>DNI: {display(row.data.studentDni)}</p>
-                      <p className="break-all">Email: {display(row.data.studentEmail)}</p>
+                      <p className="text-xs text-muted">Correo de acceso: se generará con el código del alumno (@coraula.edu.pe)</p>
                       <p>Fecha de nacimiento: {display(row.data.studentBirthDate)}</p>
                       {row.data.studentPhone && <p>Teléfono: {row.data.studentPhone}</p>}
                       {row.data.studentCode != null && <p>Código: {row.data.studentCode}</p>}
@@ -221,7 +221,7 @@ export default function ImportadorMatricula() {
                       <p>{fullName(row.data.guardianFirstNames, row.data.guardianLastNamePaternal, row.data.guardianLastNameMaternal)}</p>
                       <p>DNI: {display(row.data.guardianDni)}</p>
                       <p>Relación: {display(row.data.guardianRelationship)}</p>
-                      {row.data.guardianEmail && <p className="break-all">Email: {row.data.guardianEmail}</p>}
+                      <p className="break-all">Correo del apoderado principal (obligatorio): {display(row.data.guardianEmail)}</p>
                       {row.data.guardianPhone && <p>Teléfono: {row.data.guardianPhone}</p>}
                     </td>
                     <td className="p-3">
@@ -245,6 +245,7 @@ export default function ImportadorMatricula() {
       {confirmation && (
         <div role="status" className="rounded-xl p-4 bg-emerald-50 text-emerald-800 text-sm">
           <p className="font-bold">Confirmación recibida del servidor</p>
+          <p className="mt-1">Se programó el envío de credenciales al apoderado principal de cada alumno.</p>
           <ul className="mt-2">
             <li>Filas procesadas: {confirmation.totalRows}</li>
             <li>Estudiantes creados: {confirmation.studentsCreated}</li>

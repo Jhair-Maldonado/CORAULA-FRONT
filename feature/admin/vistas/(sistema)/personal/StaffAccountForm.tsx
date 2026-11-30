@@ -48,7 +48,7 @@ export default function StaffAccountForm({ onCancel, onCreated, onUncertain }: {
     {error && <div className="mb-4"><Failure message={error} /></div>}
     {confirming ? <div className="flex flex-col gap-4">
       <p className="text-sm break-words">Se registrará a <strong>{[request.firstNames, request.paternalLastName, request.maternalLastName].filter(Boolean).join(' ')}</strong> (DNI {request.dni}) con la cuenta <strong>{request.email}</strong> y rol Secretaría. ¿Confirmar?</p>
-      <p className="text-xs text-muted">La contraseña inicial será su DNI y deberá cambiarla en el primer acceso.</p>
+      <p className="text-xs text-muted">Esta cuenta no tiene contraseña inicial: para darle acceso usa «Restablecer contraseña», que envía una contraseña temporal al correo de la cuenta.</p>
       {busy && <p role="status" className="text-xs text-muted">Registrando cuenta...</p>}
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" disabled={busy} onClick={() => setConfirming(false)} className={secondaryButtonClass}>Volver</button>
@@ -69,7 +69,7 @@ export default function StaffAccountForm({ onCancel, onCreated, onUncertain }: {
         </label>)}
       </div>
       {validation && <Failure message={validation} />}
-      <p className="text-xs text-muted">La contraseña inicial será el DNI; se pedirá cambiarla en el primer acceso.</p>
+      <p className="text-xs text-muted">Esta cuenta no tiene contraseña inicial: para darle acceso usa «Restablecer contraseña», que envía una contraseña temporal al correo de la cuenta.</p>
       <div className="flex flex-wrap justify-end gap-2">
         <button type="button" onClick={onCancel} className={secondaryButtonClass}>Cancelar</button>
         <button type="submit" className={primaryButtonClass}>Continuar</button>

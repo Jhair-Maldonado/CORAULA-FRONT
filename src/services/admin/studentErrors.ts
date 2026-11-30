@@ -36,6 +36,9 @@ const contractStatuses = {
   WITHDRAWAL_DATE_BEFORE_ENROLLMENT: [400],
   STUDENT_STATUS_CONFLICT: [409],
   STUDENT_HAS_ACTIVE_ENROLLMENT: [409],
+  // BACK #163: individual registration with the primary guardian.
+  INVALID_INSTITUTIONAL_CODE: [400],
+  ACCOUNT_EMAIL_ALREADY_EXISTS: [409],
 } as const satisfies Record<string, readonly number[]>;
 
 export type StudentErrorCode = keyof typeof contractStatuses;
@@ -71,6 +74,8 @@ export const studentErrorCodeMessages: Record<Exclude<StudentErrorCode, GenericS
   WITHDRAWAL_DATE_REQUIRED: 'Ingresa la fecha de retiro.',
   WITHDRAWAL_DATE_BEFORE_ENROLLMENT: 'La fecha de retiro no puede ser anterior a la fecha de matrícula.',
   STUDENT_STATUS_CONFLICT: 'El estado del alumno cambió y esta acción ya no está permitida. Se actualizó el perfil.',
+  INVALID_INSTITUTIONAL_CODE: 'No se pudo generar el correo institucional del alumno porque su código no es válido. No se registró al alumno; contacta al equipo técnico.',
+  ACCOUNT_EMAIL_ALREADY_EXISTS: 'El correo del apoderado principal ya pertenece a otra cuenta. Usa otro correo; no se registró al alumno.',
   STUDENT_HAS_ACTIVE_ENROLLMENT: 'El alumno tiene una matrícula activa. Retírala con «Retirar matrícula» y vuelve a intentar la baja.',
 };
 

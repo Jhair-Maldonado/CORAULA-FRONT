@@ -25,8 +25,8 @@ export const ACTION_ROLES = {
   /** Solo la Secretaría (DIRECTIVO) resuelve justificaciones. */
   'justification.decide': [D],
   'staff.manage': [A],
-  // TODO(#138): restringir a ADMINISTRADOR cuando el backend aplique P2 de BACK #135.
-  'audit.read': [A, D],
+  // La matriz del backend ya restringe la auditoría a ADMINISTRADOR (P2 de BACK #135).
+  'audit.read': [A],
   'student.create': [A],
   'enrollment.withdraw': [A],
   'enrollment.create': [A],
@@ -36,6 +36,11 @@ export const ACTION_ROLES = {
   'teacher.account.create': [A],
   /** Desactivar y reactivar una cuenta de usuario. */
   'account.changeState': [A],
+  /** Desbloquear una cuenta (cierra sus sesiones) y restablecer su contraseña por correo. */
+  'account.unlock': [A],
+  'account.passwordReset': [A],
+  /** Reenviar credenciales al apoderado principal de un alumno. */
+  'student.credentials.resend': [A],
   'section.manage': [A],
   'attendance.contingency.save': [A],
   'bimester.annul': [A],
@@ -90,6 +95,9 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'guardian.create': [ep('POST', '/students/{studentId}/guardians')],
   'teacher.account.create': [ep('POST', '/teachers/{teacherId}/account')],
   'account.changeState': [ep('PATCH', '/accounts/{userId}/deactivate'), ep('PATCH', '/accounts/{userId}/reactivate')],
+  'account.unlock': [ep('POST', '/accounts/{userId}/unlock')],
+  'account.passwordReset': [ep('POST', '/accounts/{userId}/password-reset')],
+  'student.credentials.resend': [ep('POST', '/students/{id}/credentials/resend')],
   'section.manage': [ep('POST', '/sections'), ep('PATCH', '/sections/{id}')],
   'attendance.contingency.save': [ep('PUT', '/section-courses/{sectionCourseId}/attendance/{scheduleId}')],
   'bimester.annul': [ep('POST', '/bimesters/{id}/annul')],

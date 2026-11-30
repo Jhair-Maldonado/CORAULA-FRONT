@@ -26,10 +26,11 @@ const contract: Record<string, number[]> = {
   ENROLLMENT_DATE_OUT_OF_PERIOD: [400], ENROLLMENT_NOT_FOUND: [404], ENROLLMENT_NOT_OF_STUDENT: [409],
   ENROLLMENT_STATUS_CONFLICT: [409], WITHDRAWAL_DATE_REQUIRED: [400], WITHDRAWAL_DATE_BEFORE_ENROLLMENT: [400],
   STUDENT_STATUS_CONFLICT: [409], STUDENT_HAS_ACTIVE_ENROLLMENT: [409],
+  INVALID_INSTITUTIONAL_CODE: [400], ACCOUNT_EMAIL_ALREADY_EXISTS: [409],
 };
 
-test('catalog holds the 31 contract codes (#75 + #41); every specific code has a Spanish text', () => {
-  assert.equal(STUDENT_ERROR_CODES.length, 31);
+test('catalog holds the 33 contract codes (#75 + #41 + #163); every specific code has a Spanish text', () => {
+  assert.equal(STUDENT_ERROR_CODES.length, 33);
   assert.deepEqual([...STUDENT_ERROR_CODES].sort(), Object.keys(contract).sort());
   assert.deepEqual(Object.keys(studentErrorCodeMessages).sort(), Object.keys(contract).filter(code => !generic.includes(code)).sort());
   assert.match(studentErrorCodeMessage(coded(409, 'STUDENT_HAS_ACTIVE_ENROLLMENT'))!, /Retírala con «Retirar matrícula»/);

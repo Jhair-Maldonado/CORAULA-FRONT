@@ -26,6 +26,8 @@ import { schedulesService, scheduleError } from '../src/services/admin/schedules
 import { evaluationErrorMessage } from '../src/services/admin/evaluationService';
 import { teachersService, teacherErrorStatus } from '../src/services/admin/teachersService';
 import { accountStateService } from '../src/services/admin/accountStateService';
+import { accountAssistanceService } from '../src/services/admin/accountAssistanceService';
+import { studentsService } from '../src/services/admin/studentsService';
 import { coursesService } from '../src/services/admin/coursesService';
 import { adminGradesService } from '../src/services/admin/adminGradesService';
 import { adminActivityGradesService } from '../src/services/admin/adminActivityGradesService';
@@ -778,4 +780,49 @@ test('docente: el PUT de asistencia exige causa y motivo como el backend y respe
   assert.equal(await codeOf(put(course.sectionCourseId, session.scheduleId, approved.date, { records: flip(other).records, contingencyCause: 'LECTOR_NO_DISPONIBLE' })), '400 ATTENDANCE_REASON_REQUIRED');
   const others = { records: session.students.map((s: { enrollmentId: number; status: string }) => ({ enrollmentId: s.enrollmentId, status: s.enrollmentId === 503 ? 'TARDANZA' : s.status ?? 'PRESENTE' })), reason: 'Corrección', contingencyCause: 'LECTOR_NO_DISPONIBLE' };
   assert.equal(await codeOf(put(course.sectionCourseId, session.scheduleId, approved.date, others)), 'OK');
+});
+
+// ---------- BACK #163: asistencia de cuentas, reenvío de credenciales y alta con apoderado principal ----------
+
+test('asistencia de cuentas: 204/202 sin cuerpo y los errores del contrato con su code; solo ADMINISTRADOR', async () => {
+  const code = (e: unknown) => isAxiosError(e) ? `${e.response?.status} ${(e.response?.data as { code?: string } | undefined)?.code ?? '-'}` : 'other';
+  await asRole('admin@demo.local', async () => {
+    await accountAssistanceService.unlock(950, 'Cuenta bloqueada');
+    await accountAssistanceService.resetPassword(950, 'Olvidó su contraseña');
+    await assert.rejects(accountAssistanceService.unlock(999999, 'x'), (e: unknown) => code(e) === '404 ACCOUNT_NOT_FOUND');
+    // El motivo se valida (400) antes de buscar la cuenta (404), como @Valid.
+    for (const body of [{}, { reason: '   ' }, { reason: 'x'.repeat(1001) }]) {
+      await assert.rejects(httpClient.post('/v1/management/accounts/999999/unlock', body), (e: unknown) => code(e) === '400 -', JSON.stringify(body).slice(0, 20));
+    }
+    await assert.rejects(accountAssistanceService.resetPassword(952, 'x'), (e: unknown) => code(e) === '409 ACCOUNT_DISABLED', 'cuenta deshabilitada');
+    await assert.rejects(accountAssistanceService.resetPassword(951, 'x'), (e: unknown) => code(e) === '409 ACCOUNT_EMAIL_REQUIRED', 'cuenta sin persona');
+    // Docente con cuenta de acceso (700 + id): se asiste igual.
+    await accountAssistanceService.unlock(901, 'Docente bloqueado');
+    // Alumno con apoderado principal activo (57) y sin apoderados (59).
+    await accountAssistanceService.resendStudentCredentials(57);
+    await assert.rejects(accountAssistanceService.resendStudentCredentials(59), (e: unknown) => code(e) === '409 PRIMARY_GUARDIAN_NOT_AVAILABLE');
+    await assert.rejects(accountAssistanceService.resendStudentCredentials(999999), (e: unknown) => code(e) === '404 STUDENT_NOT_FOUND');
+  });
+  for (const email of ['secretaria@demo.local', 'docente@demo.local', 'padre@demo.local', 'alumno@demo.local']) {
+    await asRole(email, async () => {
+      await assert.rejects(accountAssistanceService.unlock(950, 'x'), (e: unknown) => code(e).startsWith('403'), email);
+      await assert.rejects(accountAssistanceService.resendStudentCredentials(57), (e: unknown) => code(e).startsWith('403'), email);
+    });
+  }
+});
+
+test('alta individual en MOCK: exige el apoderado principal, lo agrega a guardians y rechaza correos repetidos', async () => {
+  const guardian = { dni: '88888888', firstNames: 'Rosa', paternalLastName: 'Prueba', maternalLastName: null, phone: null, relationship: 'MOTHER' as const, email: 'rosa.nueva@demo.local' };
+  const base = { dni: '99999999', firstNames: 'Nuevo', paternalLastName: 'Alumno', maternalLastName: null, birthDate: '2016-05-05', phone: null, reason: 'Alta individual' };
+  await asRole('admin@demo.local', async () => {
+    await assert.rejects(studentsService.create({ ...base, primaryGuardian: { ...guardian, email: 'sin-formato' } }), (e: unknown) => isAxiosError(e) && e.response?.status === 400);
+    // Correo duplicado: 409 sin code, como AccountEmailConflictException en el backend.
+    await assert.rejects(studentsService.create({ ...base, primaryGuardian: { ...guardian, email: 'secretaria@demo.local' } }),
+      (e: unknown) => isAxiosError(e) && e.response?.status === 409 && (e.response.data as { code?: string }).code === undefined);
+    await assert.rejects(studentsService.create({ ...base, primaryGuardian: { ...guardian, email: 'a@b' } }), (e: unknown) => isAxiosError(e) && e.response?.status === 400);
+    const created = await studentsService.create({ ...base, primaryGuardian: guardian });
+    const detail = await studentsService.getById(String(created.studentId));
+    assert.deepEqual(detail.guardians.map(g => [g.dni, g.primary, g.active, g.relationship]), [['88888888', true, true, 'MOTHER']]);
+    await accountAssistanceService.resendStudentCredentials(created.studentId);
+  });
 });

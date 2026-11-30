@@ -354,7 +354,8 @@ test('registering staff validates, asks for confirmation, sends the payload and 
   await withStaffMocks({}, async calls => {
     await mount(<VistaPersonal />, 'ADMINISTRADOR', async h => {
       await h.click('Registrar personal');
-      assert.match(text(h.dialog()!), /contraseña inicial será el DNI/);
+      assert.match(text(h.dialog()!), /no tiene contraseña inicial.*Restablecer contraseña/);
+      assert.doesNotMatch(text(h.dialog()!), /contraseña inicial será/);
       await h.submitDialog();
       assert.match(text(h.dialog()!), /8 dígitos/);
       await fillStaffForm(h);

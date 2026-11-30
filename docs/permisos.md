@@ -25,4 +25,4 @@ Fuente de los roles: `docs/permisos/matriz.yaml` del backend. El frontend guarda
 Cuando cambie `docs/permisos/matriz.yaml` en el backend, se abre un issue en el frontend: se copia el archivo al fixture (actualizando el commit del comentario inicial), se ajusta el catálogo y las pruebas fallan hasta que coincidan.
 
 ## Pendientes
-- `TODO(#138)`: `audit.read` incluye a DIRECTIVO porque el backend aún no aplica P2 de BACK #135; restringir a ADMINISTRADOR cuando lo aplique.
+- Resuelto: la matriz del backend (@ 3352104) ya restringe la auditoría a ADMINISTRADOR; `audit.read` y las rutas simuladas de auditoría se alinearon.

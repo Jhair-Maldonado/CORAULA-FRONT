@@ -7,7 +7,7 @@ import StudentEditForm from '../feature/admin/vistas/(academico)/alumnos/compone
 import ImportadorMatricula from '../src/feature/admin/component/ImportadorMatricula';
 import { AuthContext } from '../src/contexts/AuthContext';
 import { studentEditValidation, toAdminStudentDetail, toStudentEditValues, toUpdateStudent } from '../src/adapters/studentAdapter';
-import { studentImportService } from '../src/services/admin/studentImportService';
+import { studentImportErrorMessage, studentImportService } from '../src/services/admin/studentImportService';
 import type { StudentDetailResponse, UpdateStudentRequest } from '../src/types/studentApi';
 import type { StudentImportPreview } from '../src/types/studentImport';
 
@@ -23,7 +23,7 @@ const student = toAdminStudentDetail({
 const preview: StudentImportPreview = {
   totalRows: 1, validRows: 1, invalidRows: 0,
   rows: [{ rowNumber: 2, valid: true, errors: [], warnings: [], data: {
-    studentDni: '12345678', studentEmail: null, studentFirstNames: 'Alumno', studentLastNamePaternal: 'Sintético', studentLastNameMaternal: null,
+    studentDni: '12345678', studentFirstNames: 'Alumno', studentLastNamePaternal: 'Sintético', studentLastNameMaternal: null,
     studentBirthDate: '2015-01-01', studentPhone: null, guardianDni: '87654321', guardianEmail: null, guardianFirstNames: 'Rosa',
     guardianLastNamePaternal: 'Sintética', guardianLastNameMaternal: null, guardianPhone: null, guardianRelationship: 'MOTHER',
     guardianPrimary: true, guardianAuthorizedPickup: true, academicPeriod: '2026', level: 'PRIMARY', grade: 1, section: 'A',
@@ -116,4 +116,47 @@ test('403 on confirm shows the uniform forbidden message and does not retry', as
     await act(async () => { button(renderer, 'Confirmar matrícula')!.props.onClick(); });
     assert.equal(calls(), 1);
   });
+});
+
+const coded = (status: number, code?: string) => new AxiosError('PRIVATE DETAIL', 'ERR_TEST', undefined, undefined,
+  { status, data: { error: 'X', message: 'PRIVATE DETAIL', ...(code ? { code } : {}) } } as AxiosResponse);
+
+test('the preview shows the generated student access email and the required primary guardian email, without a student email column', async () => {
+  await importer('ADMINISTRADOR', async () => { throw new Error('not clicked'); }, async renderer => {
+    const content = text(renderer.root);
+    assert.match(content, /Correo de acceso: se generará con el código del alumno \(@coraula\.edu\.pe\)/);
+    assert.match(content, /Correo del apoderado principal \(obligatorio\): —/);
+    assert.doesNotMatch(content, /Email:/);
+  });
+});
+
+test('after confirming, the import says the credentials were scheduled for each primary guardian', async () => {
+  const done = { totalRows: 1, studentsCreated: 1, guardiansCreated: 1, guardiansReused: 0, usersCreated: 2, relationshipsCreated: 1, enrollmentsCreated: 1 };
+  await importer('ADMINISTRADOR', async () => done, async renderer => {
+    await act(async () => { button(renderer, 'Confirmar matrícula')!.props.onClick(); });
+    assert.match(text(renderer.root), /Se programó el envío de credenciales al apoderado principal de cada alumno\./);
+  });
+});
+
+test('import errors decide by code before message: credential codes of the confirm and the concurrent conflict', () => {
+  for (const [status, code, pattern] of [
+    [409, 'PRIMARY_GUARDIAN_EMAIL_REQUIRED', /correo válido/], [409, 'ACCOUNT_DISABLED', /deshabilitada/], [409, 'STUDENT_ACCOUNT_NOT_AVAILABLE', /no está activo/],
+    [503, 'CREDENTIAL_DELIVERY_NOT_CONFIGURED', /envío de credenciales por correo no está disponible/], [503, 'CREDENTIAL_KEY_UNAVAILABLE', /no está disponible/],
+    [503, 'CREDENTIAL_CIPHER_FAILED', /no está disponible/], [409, 'IMPORT_DATABASE_CONFLICT', /cambiaron mientras se confirmaba/],
+  ] as const) {
+    const message = studentImportErrorMessage(coded(status, code));
+    assert.match(message, pattern, code);
+    assert.doesNotMatch(message, /PRIVATE/, code);
+  }
+  assert.match(studentImportErrorMessage(coded(503, 'CREDENTIAL_KEY_UNAVAILABLE')), /No se confirmó la importación/);
+  // A code with a status outside the contract is ignored: the previous message-based text stays.
+  assert.match(studentImportErrorMessage(coded(400, 'CREDENTIAL_KEY_UNAVAILABLE')), /PRIVATE DETAIL/);
+  assert.match(studentImportErrorMessage(coded(409)), /PRIVATE DETAIL/);
+  // SECURITY: un 5xx sin code conocido no muestra el message del backend.
+  for (const status of [500, 502, 503]) {
+    assert.equal(studentImportErrorMessage(coded(status)), 'No se pudo conectar o completar la solicitud. Intenta nuevamente.', String(status));
+    assert.doesNotMatch(studentImportErrorMessage(coded(status, 'UNKNOWN_CODE')), /PRIVATE/);
+  }
+  assert.match(studentImportErrorMessage(coded(409, 'IMPORT_DATABASE_CONFLICT')), /nueva vista previa/);
+  assert.doesNotMatch(studentImportErrorMessage(coded(409, 'IMPORT_DATABASE_CONFLICT')), /preview/);
 });

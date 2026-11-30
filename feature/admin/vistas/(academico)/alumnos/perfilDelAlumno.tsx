@@ -13,6 +13,8 @@ import WithdrawEnrollmentDialog from './components/WithdrawEnrollmentDialog';
 import EnrollStudentForm from './components/EnrollStudentForm';
 import AddGuardianDialog from './components/AddGuardianDialog';
 import StudentStateDialog from './components/StudentStateDialog';
+import ResendCredentialsDialog from './components/ResendCredentialsDialog';
+import { useAccountAssistance } from '@/hooks/useAccountAssistance';
 import { availableStudentStateActions, studentStateActionLabels, studentStateChangeReloads, studentStateErrorMessage, studentStateService, studentStateSuccessMessage } from '@/services/admin/studentStateService';
 import { AuthContext } from '@/contexts/AuthContext';
 import { useCan } from '@/hooks/useCan';
@@ -66,6 +68,10 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
   const [stateBusy, setStateBusy] = useState(false);
   const [stateError, setStateError] = useState('');
   const [stateNotice, setStateNotice] = useState('');
+  const [resending, setResending] = useState(false);
+  const [resendNotice, setResendNotice] = useState('');
+  const [resendFailure, setResendFailure] = useState('');
+  const assistance = useAccountAssistance();
   const mutation = useRef(false);
   const target = useRef<number | null>(null);
   const verification = useRef<{ enrollmentId: number; accepted: boolean; message: string } | null>(null);
@@ -74,6 +80,7 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
   const canEnrollAction = useCan('enrollment.create');
   const canChangeState = useCan('student.changeState');
   const canAddGuardian = useCan('guardian.create');
+  const canResend = useCan('student.credentials.resend');
   const loading = result?.revision !== revision;
   const student = loading ? undefined : result?.student;
   // Own permission (enrollment.create); a previously withdrawn enrollment does not block a new one.
@@ -82,6 +89,8 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
   const guardianLocked = addingGuardian || guardianBusy;
   // Same exclusivity for the state change (student.changeState; DIRECTIVO only reads the state).
   const stateLocked = stateAction !== null || stateBusy;
+  // BACK #163: solo un alumno activo tiene cuenta a la que reenviar; el apoderado principal sale del detalle.
+  const primaryGuardian = student?.guardians.find(guardian => guardian.primary && guardian.active) ?? null;
   const stateActions = canChangeState && student ? availableStudentStateActions(student.studentStatus) : [];
 
   useEffect(() => {
@@ -210,6 +219,15 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
     return () => { current = false; };
   }, [studentId, revision]);
 
+  // Un solo POST sin reintentos automáticos; el 404 cierra el diálogo y recarga el perfil.
+  async function resendCredentials() {
+    if (!student || !canResend || mutation.current) return;
+    const outcome = await assistance.run('resend', { id: Number(student.id) });
+    if (!outcome) return;
+    if (outcome.ok) { setResending(false); setResendFailure(''); setResendNotice(outcome.message); return; }
+    if (outcome.reload) { setResending(false); setResendNotice(''); setResendFailure(outcome.message); setRevision(n => n + 1); }
+  }
+
   const notice = 'rounded-xl p-3 bg-success text-success-ink text-sm';
   // El principal va primero; el orden relativo del resto se conserva.
   const guardians = student ? [...student.guardians].sort((a, b) => Number(b.primary) - Number(a.primary)) : [];
@@ -230,6 +248,8 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
         {guardianNotice && <p role="status" className={notice}>{guardianNotice}</p>}
         {!stateAction && stateError && <Failure message={stateError} />}
         {stateNotice && <p role="status" className={notice}>{stateNotice}</p>}
+        {resendFailure && <Failure message={resendFailure} />}
+        {resendNotice && <p role="status" className={notice}>{resendNotice}</p>}
         {refreshRequired && !withdrawBusy && canWithdraw && <button className={secondaryButtonClass} onClick={() => void refreshWithdrawal()}>Actualizar matrícula</button>}
         {loading && <div role="status" className="bg-white rounded-2xl border border-line p-6 shadow-sm text-sm text-muted flex items-center gap-2"><Clock01Icon size={18} aria-hidden="true" className="text-accent" />Cargando alumno...</div>}
         {!loading && result?.error && <div role="alert" className="bg-accent-soft/60 rounded-2xl border border-accent-soft p-6 shadow-sm">
@@ -257,6 +277,12 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
                   setSaved(false); setEnrollNotice(''); setWithdrawNotice(''); setWithdrawError(''); setGuardianNotice(''); setGuardianError('');
                   setStateNotice(''); setStateError(''); setStateAction(action);
                 }}>{studentStateActionLabels[action].button}</button>)}
+              {canResend && student.studentStatus === 'ACTIVE' && <button type="button" className={secondaryButtonClass}
+                disabled={withdrawBusy || withdrawing || refreshRequired || editing || enrolling || enrollBusy || guardianLocked || stateLocked || assistance.busy || resendNotice !== ''} onClick={() => {
+                  if (mutation.current || verification.current) return;
+                  setSaved(false); setEnrollNotice(''); setWithdrawNotice(''); setWithdrawError(''); setGuardianNotice(''); setGuardianError('');
+                  setStateNotice(''); setStateError(''); setResendNotice(''); setResendFailure(''); assistance.clearError(); setResending(true);
+                }}>Reenviar credenciales al apoderado</button>}
               <button disabled={withdrawBusy || withdrawing || refreshRequired || guardianLocked || stateLocked} onClick={() => { setSaved(false); setEditing(true); }} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-accent text-white text-xs font-bold min-h-10 shadow-sm hover:bg-accent/90 transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"><PencilEdit02Icon size={16} aria-hidden="true" />Editar alumno</button>
             </div>
           </header>
@@ -325,6 +351,8 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
             onCancel={() => { if (!mutation.current) { target.current = null; setWithdrawing(false); } }} onConfirm={request => void withdraw(request)} />}
           {stateAction && canChangeState && <StudentStateDialog action={stateAction} name={student.nombreCompleto} busy={stateBusy} error={stateError}
             onCancel={() => { if (!mutation.current) { setStateAction(null); setStateError(''); } }} onConfirm={request => void changeState(request)} />}
+          {resending && canResend && <ResendCredentialsDialog studentName={student.nombreCompleto} guardianName={primaryGuardian ? studentFullName(primaryGuardian) : null}
+            busy={assistance.busy} error={assistance.error} onCancel={() => { if (!assistance.busy) setResending(false); }} onConfirm={() => void resendCredentials()} />}
           {addingGuardian && canAddGuardian && <AddGuardianDialog name={student.nombreCompleto} guardians={student.guardians} busy={guardianBusy} error={guardianError}
             onCancel={() => { if (!mutation.current) { setAddingGuardian(false); setGuardianError(''); } }} onConfirm={request => void addGuardian(request)} />}
           {enrolling && canEnroll && <SectionDialog title="Matricular en sección" busy={enrollBusy} onClose={() => { setEnrolling(false); setRevision(n => n + 1); }}>

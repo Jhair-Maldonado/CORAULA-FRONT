@@ -12,9 +12,11 @@ import { toSectionLabels, toTeacherAssignmentRows } from '@/adapters/teacherAssi
 import type { AdminTeacherDetail, SectionLabel, TeacherAccountCreated, TeacherAccountStateAction, TeacherAccountStateRequest, TeacherFormValues } from '@/types/adminTeacher';
 import { useCan } from '@/hooks/useCan';
 import { accountStateActionFor, accountStateActionLabels, accountStateChangeReloads, accountStateErrorMessage, accountStateService, accountStateSuccessMessage } from '@/services/admin/accountStateService';
+import { useAccountAssistance } from '@/hooks/useAccountAssistance';
 import TeacherAccountModal from './TeacherAccountModal';
 import DeactivateTeacherDialog from './DeactivateTeacherDialog';
 import AccountStateDialog from '../../(sistema)/personal/AccountStateDialog';
+import AccountAssistanceDialog, { type AccountAssistanceDialogKind } from '../../(sistema)/personal/AccountAssistanceDialog';
 
 type DetailResult = {
   revision: number;
@@ -55,11 +57,15 @@ function TeacherProfile({ teacherId }: { teacherId: string }) {
   const [accountRefreshError, setAccountRefreshError] = useState('');
   const [accountStateAction, setAccountStateAction] = useState<TeacherAccountStateAction | null>(null);
   const [accountStateError, setAccountStateError] = useState('');
+  const [assistanceKind, setAssistanceKind] = useState<AccountAssistanceDialogKind | null>(null);
+  const assistance = useAccountAssistance();
   const [sectionsRevision, setSectionsRevision] = useState(0);
   const [sectionsResult, setSectionsResult] = useState<SectionsResult | null>(null);
   const mutationRef = useRef(false);
   const canCreateAccountAction = useCan('teacher.account.create');
   const canChangeAccountState = useCan('account.changeState');
+  const canUnlockAccount = useCan('account.unlock');
+  const canResetPassword = useCan('account.passwordReset');
   const loading = result?.revision !== revision;
   const teacher = loading ? undefined : result?.teacher;
   const account = teacher?.account ?? null;
@@ -253,10 +259,23 @@ function TeacherProfile({ teacherId }: { teacherId: string }) {
     if (reload) void refreshAccount();
   }
 
+  // BACK #163: desbloquear y restablecer la contraseña de la cuenta de acceso del docente (userId de la ficha).
+  async function confirmAssistance(reason: string) {
+    if (!account || !assistanceKind || mutationRef.current) return;
+    const outcome = await assistance.run(assistanceKind, { id: account.userId, reason, email: account.email });
+    if (!outcome) return;
+    if (outcome.ok) { setAssistanceKind(null); setActionError(''); setNotice(outcome.message); return; }
+    if (outcome.reload) { setAssistanceKind(null); setNotice(''); setActionError(outcome.message); void refreshAccount(); }
+  }
+
+  function openAssistance(kind: AccountAssistanceDialogKind) {
+    setNotice(''); setActionError(''); setAccountRefreshError(''); assistance.clearError(); setAssistanceKind(kind);
+  }
+
   function handleAccountCreated(created: TeacherAccountCreated) {
     setAccountOpen(false);
     setNotice(created.created
-      ? `Cuenta de acceso creada para ${created.email}. La contraseña inicial es el DNI del docente; pídele que la cambie.`
+      ? `Cuenta de acceso creada para ${created.email}. El docente recibe su acceso con «Restablecer contraseña»: se le enviará una contraseña temporal por correo.`
       : `El docente ya tenía una cuenta con ${created.email}. No se modificó su contraseña.`);
     void refreshAccount();
   }
@@ -282,6 +301,8 @@ function TeacherProfile({ teacherId }: { teacherId: string }) {
               )}
               <button disabled={busy} onClick={requestToggleActive} className="px-4 py-2 bg-white border border-line rounded-xl text-xs font-bold min-h-10 hover:bg-neutral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50">{busy ? 'Guardando...' : teacher.active ? 'Desactivar docente (no afecta su cuenta de acceso)' : 'Reactivar docente'}</button>
               {canChangeAccountState && account && <button disabled={busy} onClick={() => { setNotice(''); setActionError(''); setAccountRefreshError(''); setAccountStateError(''); setAccountStateAction(accountStateActionFor(account.active)); }} className="px-4 py-2 bg-white border border-line rounded-xl text-xs font-bold min-h-10 hover:bg-neutral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50">{accountStateActionLabels[accountStateActionFor(account.active)].button}</button>}
+              {canUnlockAccount && account?.active && <button type="button" disabled={busy || assistance.busy} onClick={() => openAssistance('unlock')} className="px-4 py-2 bg-white border border-line rounded-xl text-xs font-bold min-h-10 hover:bg-neutral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50">Desbloquear</button>}
+              {canResetPassword && account?.active && <button type="button" disabled={busy || assistance.busy} onClick={() => openAssistance('reset')} className="px-4 py-2 bg-white border border-line rounded-xl text-xs font-bold min-h-10 hover:bg-neutral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50">Restablecer contraseña</button>}
               {canCreateAccount && <button disabled={busy || accountBlocked} onClick={() => { setNotice(''); setActionError(''); setAccountRefreshError(''); setAccountOpen(true); }} className="px-4 py-2 bg-white border border-line rounded-xl text-xs font-bold min-h-10 hover:bg-neutral focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50">Crear cuenta de acceso</button>}
             </div>
           </header>
@@ -578,6 +599,11 @@ function TeacherProfile({ teacherId }: { teacherId: string }) {
             action={accountStateAction} name={teacher.nombreCompleto} email={account.email} busy={busy} error={accountStateError}
             onCancel={() => { if (!busy) setAccountStateAction(null); }}
             onConfirm={request => void changeAccountState(request)}
+          />}
+          {assistanceKind && account?.active && (assistanceKind === 'unlock' ? canUnlockAccount : canResetPassword) && <AccountAssistanceDialog
+            kind={assistanceKind} name={teacher.nombreCompleto} email={account.email} busy={assistance.busy} error={assistance.error}
+            onCancel={() => { if (!assistance.busy) setAssistanceKind(null); }}
+            onConfirm={reason => void confirmAssistance(reason)}
           />}
           {confirmingDeactivate && <DeactivateTeacherDialog
             message="Al desactivar al docente también se desactivarán sus asignaciones activas. Su cuenta de acceso no se modifica. ¿Deseas continuar?"

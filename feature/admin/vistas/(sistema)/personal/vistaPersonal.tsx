@@ -7,11 +7,15 @@ import { staffAccountsService, staffLoadErrorMessage } from '@/services/admin/st
 import { accountStateActionFor, accountStateActionLabels, accountStateChangeReloads, accountStateErrorMessage, accountStateService, accountStateSuccessMessage } from '@/services/admin/accountStateService';
 import type { AccountStateAction, ChangeAccountStateRequest, CreateStaffAccountResponse, StaffAccountStatusFilter, StaffAccountSummary, StaffListParams } from '@/types/staffAccountApi';
 import { Failure, SectionBadge, SectionEmpty, SectionLoading, inputClass, labelClass, primaryButtonClass, secondaryButtonClass, destructiveButtonClass } from '../../(academico)/secciones/sectionUi';
+import { useAccountAssistance } from '@/hooks/useAccountAssistance';
 import StaffAccountForm from './StaffAccountForm';
 import AccountStateDialog from './AccountStateDialog';
+import AccountAssistanceDialog, { type AccountAssistanceDialogKind } from './AccountAssistanceDialog';
 
 const legacyName = 'Cuenta sin datos personales';
 
+// DECISION(#151): Desbloquear y Restablecer contraseña solo existen aquí (Personal) y en el perfil del docente, porque exigen el
+// userId de la cuenta. El alumno y el apoderado no exponen userId en el detalle; el alumno usa «Reenviar credenciales».
 // Front #41 criterion 1: only ADMINISTRADOR sees the view, even through a direct URL.
 export default function VistaPersonal() {
   const canManage = useCan('staff.manage');
@@ -34,6 +38,10 @@ function StaffAccounts() {
   const [notice, setNotice] = useState('');
   const [failure, setFailure] = useState('');
   const sending = useRef(false);
+  const canUnlock = useCan('account.unlock');
+  const canReset = useCan('account.passwordReset');
+  const assistance = useAccountAssistance();
+  const [assisting, setAssisting] = useState<{ account: StaffAccountSummary; kind: AccountAssistanceDialogKind } | null>(null);
   const loading = result?.revision !== revision;
 
   useEffect(() => {
@@ -49,8 +57,21 @@ function StaffAccounts() {
   function handleCreated(created: CreateStaffAccountResponse) {
     setCreating(false);
     setFailure('');
-    setNotice(`Cuenta de Secretaría creada para ${created.email}. La contraseña inicial es su DNI; deberá cambiarla en el primer acceso.`);
+    setNotice(`Cuenta de Secretaría creada para ${created.email}. Para darle acceso usa «Restablecer contraseña»: se le enviará una contraseña temporal por correo.`);
     reload();
+  }
+
+  async function confirmAssistance(reason: string) {
+    if (!assisting) return;
+    const { account, kind } = assisting;
+    const outcome = await assistance.run(kind, { id: account.userId, reason, email: account.email });
+    if (!outcome) return;
+    if (outcome.ok) { setAssisting(null); setFailure(''); setNotice(outcome.message); return; }
+    if (outcome.reload) { setAssisting(null); setNotice(''); setFailure(outcome.message); reload(); }
+  }
+
+  function openAssistance(account: StaffAccountSummary, kind: AccountAssistanceDialogKind) {
+    setNotice(''); setFailure(''); assistance.clearError(); setAssisting({ account, kind });
   }
 
   async function changeState(request: ChangeAccountStateRequest) {
@@ -119,10 +140,16 @@ function StaffAccounts() {
             <td className="p-3">{account.dni ?? '—'}</td>
             <td className="p-3 break-all">{account.email}</td>
             <td className="p-3"><SectionBadge positive={account.active}>{account.active ? 'Habilitada' : 'Deshabilitada'}</SectionBadge></td>
-            <td className="p-3 text-right"><button type="button" disabled={busy}
-              aria-label={`${accountStateActionLabels[action].button}: ${account.email}`}
-              onClick={() => { setNotice(''); setFailure(''); setDialogError(''); setChanging({ account, action }); }}
-              className={action === 'DEACTIVATE' ? destructiveButtonClass : secondaryButtonClass}>{accountStateActionLabels[action].button}</button></td>
+            <td className="p-3 text-right"><div className="flex flex-wrap justify-end gap-2">
+              {account.active && canUnlock && <button type="button" disabled={busy || assistance.busy} aria-label={`Desbloquear: ${account.email}`}
+                onClick={() => openAssistance(account, 'unlock')} className={secondaryButtonClass}>Desbloquear</button>}
+              {account.active && canReset && <button type="button" disabled={busy || assistance.busy} aria-label={`Restablecer contraseña: ${account.email}`}
+                onClick={() => openAssistance(account, 'reset')} className={secondaryButtonClass}>Restablecer contraseña</button>}
+              <button type="button" disabled={busy || assistance.busy}
+                aria-label={`${accountStateActionLabels[action].button}: ${account.email}`}
+                onClick={() => { setNotice(''); setFailure(''); setDialogError(''); setChanging({ account, action }); }}
+                className={action === 'DEACTIVATE' ? destructiveButtonClass : secondaryButtonClass}>{accountStateActionLabels[action].button}</button>
+            </div></td>
           </tr>;
         })}</tbody>
       </table>
@@ -130,6 +157,8 @@ function StaffAccounts() {
 
     {creating && <StaffAccountForm onCancel={() => setCreating(false)} onCreated={handleCreated}
       onUncertain={message => { setCreating(false); setNotice(''); setFailure(message); reload(); }} />}
+    {assisting && <AccountAssistanceDialog kind={assisting.kind} name={assisting.account.fullName ?? legacyName} email={assisting.account.email}
+      busy={assistance.busy} error={assistance.error} onCancel={() => { if (!assistance.busy) setAssisting(null); }} onConfirm={reason => void confirmAssistance(reason)} />}
     {changing && <AccountStateDialog action={changing.action} name={changing.account.fullName ?? legacyName} email={changing.account.email}
       busy={busy} error={dialogError} onCancel={() => { if (!busy) setChanging(null); }} onConfirm={request => void changeState(request)} />}
   </div>;

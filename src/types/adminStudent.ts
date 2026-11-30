@@ -36,6 +36,17 @@ export interface StudentEditValues {
   reason: string;
 }
 
+/** Apoderado principal del alta individual (siempre una persona nueva). */
+export interface PrimaryGuardianCreateValues {
+  dni: string;
+  firstNames: string;
+  paternalLastName: string;
+  maternalLastName: string;
+  phone: string;
+  relationship: GuardianRelationship | '';
+  email: string;
+}
+
 export interface StudentCreateValues {
   dni: string;
   firstNames: string;
@@ -43,6 +54,7 @@ export interface StudentCreateValues {
   maternalLastName: string;
   birthDate: string;
   phone: string;
+  primaryGuardian: PrimaryGuardianCreateValues;
 }
 
 export interface GuardianCreateValues {

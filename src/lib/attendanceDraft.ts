@@ -12,6 +12,9 @@ export interface AttendanceDraftRow {
   justificationStatus?: JustificationStatus | null;
 }
 
+/** Aviso de una fila bloqueada por justificación aprobada (docente: vista por fecha y modal). */
+export const ATTENDANCE_LOCKED_HELP = 'Solo Dirección puede corregir esta asistencia.';
+
 /** DECISION(BACK #139): con la justificación APROBADA el backend rechaza el cambio (409); la fila queda bloqueada. */
 export function isAttendanceLocked(row: AttendanceDraftRow): boolean {
   return row.justificationStatus === 'APROBADA';

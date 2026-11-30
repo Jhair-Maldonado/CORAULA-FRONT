@@ -56,8 +56,14 @@ No se restauran, por no existir en el backend (R3 a): recreos y almuerzo, el bot
 ## Reglas del marcado masivo
 - «Todos X» asigna X de inmediato a quien no tiene estado efectivo (ni borrador ni guardado).
 - Si hay alumnos con un estado distinto de X, se abre un `Modal`: «N estudiantes ya tienen estado. ¿Cambiarlos también a X?». **Mantener** no pisa a nadie; **Cambiar** sí.
-- Los alumnos con `justificationStatus === 'APROBADA'` nunca se modifican (el backend responde 409), tampoco a mano: su selector queda deshabilitado con la insignia «Justificación aprobada».
+- Los alumnos con `justificationStatus === 'APROBADA'` nunca se modifican (el backend responde 409), tampoco a mano: su selector queda deshabilitado con la etiqueta «Justificación aprobada» y el texto «Solo Dirección puede corregir esta asistencia.», enlazado al selector con `aria-describedby`.
 - El aviso «N estudiantes con justificación aprobada no se modificaron» cuenta solo a los bloqueados cuyo estado efectivo difiere del estado masivo.
+
+## Etiqueta de justificación (FRONT #169)
+- `EtiquetaJustificacion` (`src/components/attendance/`) muestra el estado de la justificación de cada fila con texto e ícono, no solo color (R7): «Justificación pendiente», «observada», «aprobada» o «rechazada». Con `null` no pinta nada. Usa los mismos textos y tokens que la tarjeta del apoderado.
+- Vista por fecha (`FilaAlumnoAsistencia`): etiqueta para los cuatro estados; la fila aprobada deshabilita el selector y muestra «Solo Dirección puede corregir esta asistencia.» (constante compartida `ATTENDANCE_LOCKED_HELP` en `attendanceDraft.ts`).
+- Modal «Registrar asistencia» (`ModalAsistenciaCurso` con `FilaAlumnoModalAsistencia`): arma un mapa `enrollmentId → justificationStatus` desde `session.students`, muestra la etiqueta, bloquea las filas aprobadas con la misma explicación y «Marcar todos presentes» no cambia esas filas.
+- Dirección (`AsistenciaContingenciaDialog`): muestra la etiqueta por alumno en consulta y edición, **sin bloquear**: el PUT de gestión no tiene la protección del docente y Dirección corrige por contingencia. `managementAttendanceService` parsea `justificationStatus` (enum o null; un valor desconocido rompe el contrato) e ignora `justified`.
 
 ## Reglas de motivo y causa (RF-16 / RF-42)
 - **Primera toma** (algún alumno sin registro guardado): `contingencyCause` y `reason` obligatorios.
@@ -75,7 +81,7 @@ No se restauran, por no existir en el backend (R3 a): recreos y almuerzo, el bot
 | PUT 400 `ATTENDANCE_CONTINGENCY_CAUSE_REQUIRED` | Causa de contingencia obligatoria. |
 | PUT 400 `ATTENDANCE_REASON_REQUIRED` | Motivo obligatorio. |
 | PUT 400 (otro) | «No se pudo guardar. Revisa la fecha, el motivo y que todos los estudiantes tengan un estado.» |
-| PUT 409 `ATTENDANCE_JUSTIFICATION_APPROVED` | «Esta asistencia tiene una justificación aprobada y ya no se puede cambiar; solo Dirección puede corregirla.» |
+| PUT 409 `ATTENDANCE_JUSTIFICATION_APPROVED` | El `message` del backend; si viene vacío, «Esta asistencia tiene una justificación aprobada y ya no se puede cambiar; solo Dirección puede corregirla.». Luego recarga: la vista por fecha descarta el borrador y el modal conserva el motivo escrito. |
 | PUT 409 (otro) | «Conflicto al guardar la asistencia. Puede que los datos hayan cambiado. Vuelve a consultar.» |
 
 En el PUT, el cuerpo debe traer la lista completa de matrículas activas, sin duplicados; si no, el backend responde 400.
@@ -85,12 +91,14 @@ En el PUT, el cuerpo debe traer la lista completa de matrículas activas, sin du
 - **Medianoche:** cada tick (60 s por defecto) recalcula «Termina en N min». Si la fecha de Lima cambió respecto de la consultada, el hook vuelve a pedir las sesiones del día nuevo. El intervalo se limpia al desmontar.
 
 ## Mocks temporales
-- `GET .../attendance` calcula sesiones dinámicas en días hábiles del periodo (`shared.ts`). Cada alumno trae `justificationStatus` derivado de las justificaciones sembradas; Ana (matrícula 501) tiene una APROBADA en un día pasado.
+- `GET .../attendance` calcula sesiones dinámicas en días hábiles del periodo (`shared.ts`). Cada alumno trae `justificationStatus` derivado de las justificaciones sembradas: es `null` salvo en INASISTENCIA o TARDANZA.
+- Semillas: Ana (matrícula 501) tiene PENDIENTE, OBSERVADA, APROBADA y RECHAZADA sobre faltas pasadas. Además, un día pasado de la sección 10 (último laborable al menos dos días antes de hoy) trae las cuatro justificaciones en los cursos 301 (PENDIENTE y OBSERVADA) y 302 (APROBADA y RECHAZADA) con los alumnos 503 y 504; el resto queda sin justificación. No se siembran datos de hoy.
 - El `PUT` del mock replica las reglas del backend: lista completa y sin duplicados, causa y motivo en la primera toma, motivo en las correcciones, tope de 255 sobre el texto sin recortar, causa inválida rechazada siempre, y 409 `ATTENDANCE_JUSTIFICATION_APPROVED`.
 
 ## Decisiones técnicas
 - `DECISION(FRONT #157)`: un 400 al consultar el día es «fuera de periodo» y no un error.
 - `DECISION(FRONT #158)`: «Todos X» no pisa estados sin confirmación y nunca toca justificaciones aprobadas.
+- `DECISION(FRONT #169)`: ajusta la regla de FRONT #158 de no mostrar nunca el mensaje del servidor. Solo ante 409 `ATTENDANCE_JUSTIFICATION_APPROVED` con `message` no vacío se muestra el del backend (explica que la corrige Dirección por contingencia); el resto de 400/409 conserva el texto propio.
 - Los pendientes del horario no se muestran en bloques futuros (todos estarían pendientes).
 - La paleta de colores de curso y de estados usa solo tokens de `globals.css` (R7). Contrastes: blanco sobre `accent` 6,29, sobre `success-ink` 5,02 y sobre `warning-ink` 4,92.
 

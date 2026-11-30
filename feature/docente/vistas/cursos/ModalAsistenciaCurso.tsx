@@ -1,9 +1,8 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Check, CheckCircle2, Calendar, Loader2 } from 'lucide-react';
 import JustificacionAsistencia from '@/components/attendance/JustificacionAsistencia';
-import SelectorEstadoAsistencia from '@/components/attendance/SelectorEstadoAsistencia';
 import {
   ATTENDANCE_REASON_MAX_LENGTH,
   DEFAULT_CONTINGENCY_CAUSE,
@@ -14,7 +13,9 @@ import {
   isReasonValid as reasonValid
 } from '@/lib/attendanceJustification';
 import { teacherCoursesService, teacherCoursesErrorMessage } from '@/services/teacher/teacherCoursesService';
-import { teacherAttendanceService, teacherAttendanceErrorMessage } from '@/services/teacher/teacherAttendanceService';
+import { teacherAttendanceService, teacherAttendanceSaveErrorMessage, isJustificationApprovedConflict } from '@/services/teacher/teacherAttendanceService';
+import FilaAlumnoModalAsistencia from './FilaAlumnoModalAsistencia';
+import type { JustificationStatus } from '@/types/guardianAttendanceApi';
 import type { TeacherCourseStudentResponse } from '@/types/teacherCoursesApi';
 import type { TeacherAttendanceStatus, TeacherContingencyCause, TeacherAttendanceSessionResponse } from '@/types/teacherAttendanceApi';
 
@@ -59,6 +60,10 @@ export default function ModalAsistenciaCurso({
   const [initialStatuses, setInitialStatuses] = useState<Record<number, TeacherAttendanceStatus | null>>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  // enrollmentId → estado de la justificación de la sesión de hoy (null si no hay).
+  const [justifications, setJustifications] = useState<Record<number, JustificationStatus | null>>({});
+  const [revision, setRevision] = useState(0);
+  const keepFeedback = useRef(false);
   const [attendanceDraft, setAttendanceDraft] = useState<Record<number, TeacherAttendanceStatus>>({});
   
   // Sin integración con el lector biométrico, toda toma desde esta pantalla es manual:
@@ -79,10 +84,15 @@ export default function ModalAsistenciaCurso({
     let active = true;
     setLoading(true);
     setError('');
-    setSaveSuccess('');
-    setSaveError('');
-    setReason('');
-    setContingencyCause(DEFAULT_CONTINGENCY_CAUSE);
+    // Tras un 409 por justificación aprobada se recarga sin borrar el aviso ni el motivo escrito.
+    const keep = keepFeedback.current;
+    keepFeedback.current = false;
+    if (!keep) {
+      setSaveSuccess('');
+      setSaveError('');
+      setReason('');
+      setContingencyCause(DEFAULT_CONTINGENCY_CAUSE);
+    }
 
     Promise.all([
       teacherCoursesService.getStudents(sectionCourseId),
@@ -97,10 +107,12 @@ export default function ModalAsistenciaCurso({
 
         const initialMap: Record<number, TeacherAttendanceStatus | null> = {};
         const draftMap: Record<number, TeacherAttendanceStatus> = {};
+        const justificationMap: Record<number, JustificationStatus | null> = {};
 
         if (session && session.students?.length > 0) {
           session.students.forEach(st => {
             initialMap[st.enrollmentId] = st.status;
+            justificationMap[st.enrollmentId] = st.justificationStatus ?? null;
             // Se conserva el estado guardado; sin registro, PRESENTE como antes de #123
             draftMap[st.enrollmentId] = st.status || 'PRESENTE';
           });
@@ -115,6 +127,7 @@ export default function ModalAsistenciaCurso({
           }
         });
 
+        setJustifications(justificationMap);
         setInitialStatuses(initialMap);
         setAttendanceDraft(draftMap);
       })
@@ -128,7 +141,7 @@ export default function ModalAsistenciaCurso({
     return () => {
       active = false;
     };
-  }, [isOpen, sectionCourseId, todayInfo.iso]);
+  }, [isOpen, sectionCourseId, todayInfo.iso, revision]);
 
   // Determinar si es primera toma o corrección
   const enrollmentIds = useMemo(() => students.map(s => s.enrollmentId), [students]);
@@ -149,8 +162,9 @@ export default function ModalAsistenciaCurso({
 
   const markAll = (status: TeacherAttendanceStatus) => {
     const updated: Record<number, TeacherAttendanceStatus> = {};
+    // Las filas con justificación aprobada no cambian: el backend rechazaría el guardado.
     students.forEach(s => {
-      updated[s.enrollmentId] = status;
+      updated[s.enrollmentId] = justifications[s.enrollmentId] === 'APROBADA' ? attendanceDraft[s.enrollmentId] || 'PRESENTE' : status;
     });
     setAttendanceDraft(updated);
   };
@@ -200,7 +214,8 @@ export default function ModalAsistenciaCurso({
         setSaveSuccess('');
       }, 1200);
     } catch (err) {
-      setSaveError(teacherAttendanceErrorMessage(err));
+      setSaveError(teacherAttendanceSaveErrorMessage(err));
+      if (isJustificationApprovedConflict(err)) { keepFeedback.current = true; setRevision(n => n + 1); }
     } finally {
       setSaving(false);
     }
@@ -273,31 +288,17 @@ export default function ModalAsistenciaCurso({
             <p className="text-center py-8 text-xs text-muted">No hay estudiantes matriculados en esta sección.</p>
           ) : (
             <>
-              {students.map((student, idx) => {
-                const currentStatus = attendanceDraft[student.enrollmentId] || 'PRESENTE';
-                return (
-                  <div
-                    key={student.enrollmentId}
-                    className="px-3.5 py-2.5 rounded-xl border border-line bg-white hover:bg-neutral/15 transition-colors flex items-center justify-between gap-3"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <span className="text-xs font-bold text-muted w-5 text-right shrink-0">
-                        {idx + 1}.
-                      </span>
-                      <span className="font-semibold text-xs sm:text-sm text-ink truncate">
-                        {student.fullName}
-                      </span>
-                    </div>
-
-                    {/* Selector P / T / F */}
-                    <SelectorEstadoAsistencia
-                      studentName={student.fullName}
-                      status={currentStatus}
-                      onChange={status => setAttendanceDraft(prev => ({ ...prev, [student.enrollmentId]: status }))}
-                    />
-                  </div>
-                );
-              })}
+              {students.map((student, idx) => (
+                <FilaAlumnoModalAsistencia
+                  key={student.enrollmentId}
+                  index={idx}
+                  enrollmentId={student.enrollmentId}
+                  fullName={student.fullName}
+                  status={attendanceDraft[student.enrollmentId] || 'PRESENTE'}
+                  justificationStatus={justifications[student.enrollmentId]}
+                  onChange={status => setAttendanceDraft(prev => ({ ...prev, [student.enrollmentId]: status }))}
+                />
+              ))}
 
               {/* Contingencia (primera toma) o corrección manual */}
               <JustificacionAsistencia

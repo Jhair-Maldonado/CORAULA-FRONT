@@ -14,6 +14,7 @@ import {
 import { sectionsService } from '../src/services/admin/sectionsService';
 import { sectionCoursesService } from '../src/services/admin/sectionCoursesService';
 import httpClient from '../src/services/httpClient';
+import type { JustificationStatus } from '../src/types/guardianAttendanceApi';
 import type { SectionCourseResponse } from '../src/types/sectionCourseApi';
 import type { TeacherAttendanceResponse, TeacherAttendanceStatus } from '../src/types/teacherAttendanceApi';
 
@@ -25,13 +26,13 @@ const TODAY = '2026-10-30';
 const BASE = '/v1/management/section-courses/10/attendance';
 const relation: SectionCourseResponse = { id: 10, sectionId: 7, courseId: 3, courseCode: 'CTA', courseName: 'Ciencias', active: true, teacherId: null, teacherName: null };
 
-function attendance(statuses: (TeacherAttendanceStatus | null)[], overrides: Partial<TeacherAttendanceResponse> = {}, scheduleIds = [99]): TeacherAttendanceResponse {
+function attendance(statuses: (TeacherAttendanceStatus | null)[], overrides: Partial<TeacherAttendanceResponse> = {}, scheduleIds = [99], justifications: (JustificationStatus | null)[] = []): TeacherAttendanceResponse {
   return {
     sectionCourseId: 10, courseName: 'Ciencias', grade: 3, sectionName: 'A', date: TODAY,
     sessions: scheduleIds.map((scheduleId, n) => ({
       scheduleId, startTime: n === 0 ? '08:00' : '10:00', endTime: n === 0 ? '09:30' : '11:30', classroom: 'Aula 1',
       totalStudents: statuses.length, presentCount: 0, lateCount: 0, absenceCount: 0, pendingCount: statuses.filter(s => s === null).length,
-      students: statuses.map((status, i) => ({ enrollmentId: 101 + i, studentId: 1 + i, studentCode: `E${101 + i}`, fullName: `Alumno ${i + 1}`, attendanceId: status ? 500 + i : null, status })),
+      students: statuses.map((status, i) => ({ enrollmentId: 101 + i, studentId: 1 + i, studentCode: `E${101 + i}`, fullName: `Alumno ${i + 1}`, attendanceId: status ? 500 + i : null, status, justificationStatus: justifications[i] ?? null })),
     })),
     ...overrides,
   };
@@ -299,4 +300,39 @@ test('section detail offers "Asistencia" to ADMINISTRADOR and "Ver asistencia" t
       });
     }
   } finally { sectionsService.getById = old.getById; sectionCoursesService.list = old.list; }
+});
+
+// ---------- FRONT #169: justificationStatus en la asistencia de gestión ----------
+
+const JUSTIFICATION_LABELS = ['Justificación pendiente', 'Justificación observada', 'Justificación aprobada', 'Justificación rechazada'];
+
+test('parse: conserva justificationStatus, acepta null, ignora justified y rechaza un valor desconocido', async () => {
+  const statuses: JustificationStatus[] = ['PENDIENTE', 'OBSERVADA', 'APROBADA', 'RECHAZADA'];
+  const data = attendance(['INASISTENCIA', 'TARDANZA', 'INASISTENCIA', 'TARDANZA', 'PRESENTE'], {}, [99], [...statuses, null]);
+  const withJustified = { ...data, sessions: [{ ...data.sessions[0], students: data.sessions[0].students.map(s => ({ ...s, justified: s.justificationStatus === 'APROBADA' })) }] };
+  await withHttp(() => ({ status: 200, data: withJustified }), async () => {
+    const parsed = await managementAttendanceService.getAttendance(10, TODAY);
+    assert.deepEqual(parsed.sessions[0].students.map(s => s.justificationStatus), [...statuses, null]);
+    assert.ok(parsed.sessions[0].students.every(s => !('justified' in s)), 'justified se ignora');
+  });
+  const unknown = { ...data, sessions: [{ ...data.sessions[0], students: data.sessions[0].students.map((s, i) => i === 0 ? { ...s, justificationStatus: 'ANULADA' } : s) }] };
+  await withHttp(() => ({ status: 200, data: unknown }), async () => {
+    const error = await managementAttendanceService.getAttendance(10, TODAY).then(() => null, e => e);
+    assert.equal(managementAttendanceErrorMessage(error, 'load'), INVALID_RESPONSE_MESSAGE);
+  });
+});
+
+test('diálogo: muestra la etiqueta con texto por alumno en consulta (DIRECTIVO) y en edición (ADMINISTRADOR), sin bloquear', async () => {
+  const data = attendance(['INASISTENCIA', 'TARDANZA', 'INASISTENCIA', 'TARDANZA', 'PRESENTE'], {}, [99], ['PENDIENTE', 'OBSERVADA', 'APROBADA', 'RECHAZADA', null]);
+  for (const canManage of [false, true]) {
+    await withHttp(() => ({ status: 200, data }), async () => {
+      await renderDialog(canManage, async view => {
+        for (const label of JUSTIFICATION_LABELS) assert.equal(view.body().split(label).length - 1, 1, `${label} (${canManage ? 'edición' : 'consulta'})`);
+        if (canManage) {
+          const approved = view.root.findByProps({ 'aria-label': 'Marcar Presente a Alumno 3' });
+          assert.ok(!approved.props.disabled, 'Dirección sí corrige la fila aprobada');
+        }
+      });
+    });
+  }
 });

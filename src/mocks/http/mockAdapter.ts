@@ -41,6 +41,15 @@ function requestPath(config: InternalAxiosRequestConfig): { path: string; query:
   return { path, query };
 }
 
+function requestHeaders(config: InternalAxiosRequestConfig): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(AxiosHeaders.from(config.headers ?? {}).toJSON())) {
+    if (typeof value === 'string' || typeof value === 'number') headers[name.toLowerCase()] = String(value);
+    else if (Array.isArray(value)) headers[name.toLowerCase()] = value.join(', ');
+  }
+  return headers;
+}
+
 function parseBody(data: unknown): unknown {
   if (typeof data !== 'string') return data;
   try { return JSON.parse(data); } catch { return data; }
@@ -74,7 +83,7 @@ function resolveMockReply(config: InternalAxiosRequestConfig, store: MockStore, 
       if (!route.roles.includes(session.role)) return fail(403, 'No tienes permiso para este recurso.');
     }
     const params = Object.fromEntries(route.names.map((name, i) => [name, decodeURIComponent(match[i + 1])]));
-    return route.handler({ method, path, params, query, body: parseBody(config.data), session, store });
+    return route.handler({ method, path, params, query, body: parseBody(config.data), headers: requestHeaders(config), session, store });
   }
   warn(`[CORAULA MOCK] Ruta sin mock: ${method} ${path}`);
   return fail(501, `La ruta ${method} ${path} no tiene datos simulados.`, 'MOCK_NOT_IMPLEMENTED');

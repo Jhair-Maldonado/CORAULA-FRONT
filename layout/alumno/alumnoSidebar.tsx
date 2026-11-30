@@ -102,6 +102,7 @@ export const AlumnoSidebar: React.FC = () => {
           </Link>
           <button
             onClick={() => authContext?.logout()}
+            disabled={authContext?.loggingOut}
             className="flex flex-col items-center justify-center gap-1.5 p-2 rounded-xl text-muted hover:bg-accent-soft hover:text-accent transition-all group"
             title="Cerrar sesión"
           >

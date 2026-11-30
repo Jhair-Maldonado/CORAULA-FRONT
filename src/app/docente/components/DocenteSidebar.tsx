@@ -157,6 +157,7 @@ export const DocenteSidebar: React.FC<DocenteSidebarProps> = ({ onMobileClose })
           <button
             type="button"
             onClick={handleLogout}
+          disabled={authContext?.loggingOut}
             className="flex items-center gap-1.5 text-[11px] font-medium text-[#BE123C] hover:text-red-700 transition-colors px-2 py-1 rounded-md hover:bg-[#FFE4E6]/50 cursor-pointer"
             title="Cerrar sesión"
           >

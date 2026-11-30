@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { AuthContext } from '@/contexts/AuthContext';
 import { BackendRole } from '@/types';
 import { GlobalLoader } from '@/components/GlobalLoader';
-import { CHANGE_PASSWORD_ROUTE, portalPathForRole } from '@/utils/authRoutes';
+import { CHANGE_PASSWORD_ROUTE, loginPathForPathname, portalPathForRole } from '@/utils/authRoutes';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -43,13 +43,11 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
 
   useEffect(() => {
     if (!authContext || authContext.status === 'loading') return;
+    // Cierre voluntario en curso: `logout()` ya navega a `/`; redirigir aquí lo pisaría.
+    if (authContext.loggingOut) return;
 
     if (authContext.status === 'unauthenticated' || !authContext.sessionValid || !authContext.isSessionPhysicallyValid()) {
-      if (pathname.startsWith('/administrador')) {
-        router.replace('/login/security/administrador');
-      } else {
-        router.replace('/login');
-      }
+      router.replace(loginPathForPathname(pathname));
       return;
     }
 
@@ -72,7 +70,7 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
     }
   }, [authContext, pathname, router, allowedRoles]);
 
-  if (!authContext || authContext.status === 'loading') {
+  if (!authContext || authContext.status === 'loading' || authContext.loggingOut) {
     return <GlobalLoader />;
   }
 

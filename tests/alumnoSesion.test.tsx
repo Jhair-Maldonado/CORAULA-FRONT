@@ -5,7 +5,7 @@ import axios, { AxiosError, AxiosHeaders, isAxiosError, type AxiosResponse, type
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
-import { AuthProvider } from '../src/contexts/AuthContext';
+import { AuthContext, AuthProvider } from '../src/contexts/AuthContext';
 import { AuthGuard } from '../src/components/AuthGuard';
 import AlumnoLayout from '../src/app/alumno/layout';
 import httpClient from '../src/services/httpClient';
@@ -158,7 +158,7 @@ for (const [name, status, data] of [
   });
 }
 
-test('«Cerrar sesión» del portal Alumno (navbar y sidebar) limpia el JWT y vuelve a /login', async () => {
+test('«Cerrar sesión» del portal Alumno (navbar y sidebar) limpia el JWT sin navegación del router (la salida es window.location.replace)', async () => {
   for (const title of ['Cerrar sesión del alumno', 'Cerrar sesión']) {
     await inPortal({ token: 'ESTUDIANTE', me: meOk }, async run => {
       assert.ok(run.storage.getItem('token'));
@@ -166,15 +166,15 @@ test('«Cerrar sesión» del portal Alumno (navbar y sidebar) limpia el JWT y vu
       await act(async () => { button.props.onClick(); });
       assert.equal(run.storage.getItem('token'), null, title);
       assert.equal(run.storage.getItem('role'), null, title);
-      assert.ok(run.navigations.includes('/login'), title);
+      assert.deepEqual(run.navigations, [], title);
     });
   }
 });
 
-test('sin sesión en /docente se va a /login (ya no existe /docente/login)', async () => {
+test('sin sesión en /docente se va al login institucional (ya no existe /docente/login)', async () => {
   await inPortal({ pathname: '/docente', page: <AuthGuard allowedRoles={['DOCENTE']}><p>contenido-del-portal</p></AuthGuard> }, run => {
     assert.ok(!run.text.includes('contenido-del-portal'));
-    assert.deepEqual(run.navigations, ['/login']);
+    assert.deepEqual(run.navigations, ['/login/security/administrador']);
   });
 });
 
@@ -237,4 +237,35 @@ test('adapter: sin perfil, con nulos o vacíos usa «Sin dato» y nunca IDs ni e
   assert.ok(!/SECONDARY|PRIMARY/.test(studentSectionLabel(ME)));
   assert.equal(initialsOf('Marta'), 'MA');
   assert.equal(initialsOf(''), '–');
+});
+
+test('durante el cierre voluntario AuthGuard no redirige con el router y muestra el cargador', async () => {
+  let release!: () => void;
+  const gate = new Promise<void>(resolve => { release = resolve; });
+  function LogoutButton() {
+    const auth = React.useContext(AuthContext);
+    return <button onClick={() => auth?.logout()}>salir</button>;
+  }
+  await inPortal({
+    token: 'DOCENTE', pathname: '/docente',
+    page: <AuthGuard allowedRoles={['DOCENTE']}><LogoutButton /></AuthGuard>,
+    me: undefined,
+  }, async run => {
+    const previous = httpClient.defaults.adapter;
+    httpClient.defaults.adapter = async config => {
+      await gate;
+      return { status: 204, data: null, config, statusText: 'No Content', headers: new AxiosHeaders() };
+    };
+    try {
+      assert.deepEqual(run.navigations, []);
+      await act(async () => { run.renderer.root.findByType('button').props.onClick(); });
+      assert.deepEqual(run.navigations, [], 'sin router.replace mientras se revoca');
+      assert.equal(run.renderer.root.findAllByType('button').length, 0, 'se muestra el cargador, no el portal');
+      release();
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+      assert.deepEqual(run.navigations, []);
+    } finally {
+      httpClient.defaults.adapter = previous;
+    }
+  });
 });

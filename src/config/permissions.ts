@@ -27,6 +27,9 @@ export const ACTION_ROLES = {
   'staff.manage': [A],
   // La matriz del backend ya restringe la auditoría a ADMINISTRADOR (P2 de BACK #135).
   'audit.read': [A],
+  /** Alertas de seguridad (FRONT #186): consultarlas y registrar su revisión, solo ADMINISTRADOR. */
+  'securityAlert.read': [A],
+  'securityAlert.review': [A],
   'student.create': [A],
   'enrollment.withdraw': [A],
   'enrollment.create': [A],
@@ -84,6 +87,8 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'justification.decide': [ep('POST', '/attendance-justifications/{id}/decision')],
   'staff.manage': [ep('GET', '/staff'), ep('POST', '/staff'), ep('GET', '/staff/{userId}')],
   'audit.read': [ep('GET', '/audit'), ep('GET', '/audit/{id}')],
+  'securityAlert.read': [ep('GET', '/security-alerts')],
+  'securityAlert.review': [ep('POST', '/security-alerts/{id}/review')],
   'student.create': [ep('POST', '/students')],
   'enrollment.withdraw': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/withdraw')],
   'enrollment.create': [ep('POST', '/students/{studentId}/enrollments')],

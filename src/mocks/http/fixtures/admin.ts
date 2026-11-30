@@ -136,8 +136,21 @@ const CRITERIA_PATCH_FIELDS = ['name', 'description', 'order', 'active'];
 const validName = (v: unknown): v is string => typeof v === 'string' && !!v.trim() && v.trim().length <= 255;
 const positiveInteger = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v > 0;
 
-/** Reglas comunes de un criterio ya armado: orden único y un solo criterio PA activo por curso y periodo. */
-function criterionConflict(store: MockStore, candidate: EvaluationCriterion) {
+const normalizedName = (name: string) => name.trim().toLowerCase();
+const IDEMPOTENCY_KEY_FORMAT = /^[A-Za-z0-9_-]{1,128}$/;
+/** Huella del alta (nombre, descripción, orden y tipo), como la del backend. */
+const criterionFingerprint = (input: { name: string; description: unknown; order: number; type: unknown }) =>
+  JSON.stringify([input.name.trim(), typeof input.description === 'string' ? input.description.trim() || null : null, input.order, input.type]);
+
+/**
+ * Reglas comunes de un criterio ya armado: nombre activo único, orden único y un solo criterio PA activo por curso y periodo.
+ * `nameMatters` es falso en un PATCH que no renombra ni reactiva: el nombre no se revisa, como el backend.
+ */
+function criterionConflict(store: MockStore, candidate: EvaluationCriterion, nameMatters = true) {
+  if (nameMatters && candidate.active && store.criteria.some(c => c.id !== candidate.id && c.active && c.courseId === candidate.courseId && c.academicPeriodId === candidate.academicPeriodId
+    && normalizedName(c.name) === normalizedName(candidate.name))) {
+    return fail(409, 'Ya existe un criterio activo con ese nombre en este curso y periodo', 'CRITERION_NAME_DUPLICATE');
+  }
   if (store.criteria.some(c => c.id !== candidate.id && c.courseId === candidate.courseId && c.academicPeriodId === candidate.academicPeriodId && c.order === candidate.order)) {
     return fail(409, 'El orden ya existe en este curso y periodo');
   }
@@ -608,11 +621,25 @@ const academicRoutes: MockRoute[] = [
   // Criterios de evaluación (#155, CourseCriteria en detalleDelCurso.tsx): en memoria, con las reglas del backend.
   {
     method: 'POST', pattern: '/v1/management/courses/:courseId/evaluation-criteria', roles: MANAGEMENT,
-    handler: ({ store, params, body }) => {
+    handler: ({ store, params, body, headers, session }) => {
       const input = asObject(body);
+      const idempotencyKey = headers['idempotency-key'];
+      if (idempotencyKey !== undefined && !IDEMPOTENCY_KEY_FORMAT.test(idempotencyKey)) return fail(400, 'La clave de idempotencia no es válida.', 'IDEMPOTENCY_KEY_INVALID');
       if (Object.keys(input).some(k => !CRITERIA_FIELDS.includes(k)) || !positiveInteger(input.academicPeriodId) || !validName(input.name) || !positiveInteger(input.order)
         || (input.description !== undefined && input.description !== null && typeof input.description !== 'string') || (input.type !== 'MANUAL' && input.type !== 'PARTICIPACION_ACADEMICA')) {
         return fail(400, 'Revisa los datos del criterio.', 'VALIDATION_ERROR');
+      }
+      // Repetición de una clave ya usada: se resuelve antes de las demás validaciones, como el backend.
+      // Misma clave, curso, periodo y cuerpo: 200 con el criterio ya creado; si algo difiere, 422.
+      const keyId = idempotencyKey === undefined ? null : `${session?.email ?? ''}|${idempotencyKey}`;
+      const fingerprint = criterionFingerprint({ name: input.name, description: input.description, order: input.order, type: input.type });
+      const previous = keyId ? store.criterionKeys.get(keyId) : undefined;
+      if (previous) {
+        if (previous.fingerprint !== fingerprint || previous.courseId !== positiveInt(params.courseId) || previous.periodId !== input.academicPeriodId) {
+          return fail(422, 'La clave de idempotencia ya se usó con otros datos.', 'IDEMPOTENCY_KEY_REUSED');
+        }
+        const created = store.criteria.find(c => c.id === previous.criterionId);
+        if (created) return ok(created, 200);
       }
       const period = findPeriod(store, input.academicPeriodId);
       if (!period) return fail(404, 'Periodo academico no encontrado');
@@ -628,6 +655,7 @@ const academicRoutes: MockRoute[] = [
       const conflict = criterionConflict(store, criterion);
       if (conflict) return conflict;
       store.criteria.push(criterion);
+      if (keyId) store.criterionKeys.set(keyId, { fingerprint, criterionId: criterion.id, courseId: course.id, periodId: period.id });
       return ok(criterion, 201);
     },
   },
@@ -653,7 +681,8 @@ const academicRoutes: MockRoute[] = [
         if (!store.courses.find(c => c.id === current.courseId)!.active) return fail(409, 'El curso esta inactivo');
         if (!findPeriod(store, current.academicPeriodId)!.active) return fail(409, 'El periodo academico esta inactivo');
       }
-      const conflict = criterionConflict(store, next);
+      const nameMatters = normalizedName(next.name) !== normalizedName(current.name) || (!current.active && next.active);
+      const conflict = criterionConflict(store, next, nameMatters);
       if (conflict) return conflict;
       Object.assign(current, next);
       return ok(current);

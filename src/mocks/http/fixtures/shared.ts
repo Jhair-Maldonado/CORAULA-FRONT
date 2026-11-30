@@ -45,6 +45,9 @@ export interface MockScheduleBlock {
   active: boolean;
 }
 
+/** Alta de criterio ya procesada bajo una `Idempotency-Key`: la huella del cuerpo y el criterio creado. */
+export interface MockCriterionKey { fingerprint: string; criterionId: number; courseId: number; periodId: number }
+
 /** Criterio de evaluación de un curso y periodo (EvaluationCriterion). Los lectores de gestión, docente y apoderado lo leen del store. */
 export interface MockCriterion {
   id: number;
@@ -104,6 +107,8 @@ export interface MockStore {
   audit: AuditDetailResponse[];
   /** Alertas de seguridad: la revisión (POST /security-alerts/{id}/review) las modifica en memoria. */
   securityAlerts: SecurityAlertResponse[];
+  /** Claves de idempotencia del alta de criterios: `${usuario}|${clave}` → resultado del primer intento (curso, periodo y huella). */
+  criterionKeys: Map<string, MockCriterionKey>;
 }
 
 export const LIMA_OFFSET = '-05:00';
@@ -305,8 +310,9 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     staff: STAFF.map(a => ({ ...a })),
     audit: [],
     securityAlerts: [],
+    criterionKeys: new Map(),
   };
-  store.justifications = seedJustifications(store);
+  store.justifications = [...seedJustifications(store), ...seedAttendanceJustificationDay(store)];
   seedActivities(store);
   store.materials = seedMaterials(store);
   store.audit = seedAudit(store);
@@ -500,7 +506,7 @@ function seedJustifications(store: MockStore): AttendanceJustification[] {
   const at = (day: string, time: string) => new Date(`${day}T${time}:00${LIMA_OFFSET}`).toISOString();
   const seed = (
     session: MockAttendanceSession | undefined,
-    status: 'PENDIENTE' | 'OBSERVADA' | 'APROBADA',
+    status: 'PENDIENTE' | 'OBSERVADA' | 'APROBADA' | 'RECHAZADA',
     reason: string,
     attachment: boolean,
     reviewComment: string | null,
@@ -526,7 +532,52 @@ function seedJustifications(store: MockStore): AttendanceJustification[] {
     seed(faltas[2], 'OBSERVADA', 'Congestión vehicular imprevista en la ruta escolar.', false,
       'Por favor precisar si cuenta con constancia o reporte del servicio de transporte.'),
     seed(faltas[3], 'APROBADA', 'Descanso médico por gripe.', true, 'Constancia médica conforme.'),
+    seed(faltas[4], 'RECHAZADA', 'Motivo familiar sin documento de respaldo.', false, 'No se adjuntó sustento.'),
   ].filter((j): j is AttendanceJustification => j !== null);
+}
+
+/** Último día laborable del periodo, al menos dos días antes de hoy y posterior a la matrícula de Sofía (2026-10-20); null si no hay. */
+function demoAttendanceDay(store: MockStore): string | null {
+  const period = store.periods[0];
+  for (let day = addDays(limaDayOf(store.now()), -2), n = 0; n < 14; day = addDays(day, -1), n++) {
+    if (day > '2026-10-20' && day >= period.startDate && day <= period.endDate && isWeekday(day)) return day;
+  }
+  return null;
+}
+
+/**
+ * Día pasado de la sección 10 con las cuatro justificaciones (FRONT #169), para la vista del docente por fecha y el diálogo de Dirección.
+ * Usa a María (503) y Jorge (504), que no están vinculados al apoderado de prueba; Ana y el resto quedan con su asistencia habitual,
+ * sin justificación. Curso 301: PENDIENTE y OBSERVADA; curso 302: APROBADA y RECHAZADA. No siembra datos de hoy.
+ */
+function seedAttendanceJustificationDay(store: MockStore): AttendanceJustification[] {
+  const day = demoAttendanceDay(store);
+  if (!day) return [];
+  const plan: { scId: number; enrollmentId: number; attendance: TeacherAttendanceStatus; status: 'PENDIENTE' | 'OBSERVADA' | 'APROBADA' | 'RECHAZADA'; reason: string; comment: string | null }[] = [
+    { scId: 301, enrollmentId: 503, attendance: 'TARDANZA', status: 'PENDIENTE', reason: 'Retraso del transporte escolar.', comment: null },
+    { scId: 301, enrollmentId: 504, attendance: 'INASISTENCIA', status: 'OBSERVADA', reason: 'Control médico de rutina.', comment: 'Indicar si cuenta con constancia de atención.' },
+    { scId: 302, enrollmentId: 503, attendance: 'INASISTENCIA', status: 'APROBADA', reason: 'Descanso médico indicado por el pediatra.', comment: 'Constancia conforme.' },
+    { scId: 302, enrollmentId: 504, attendance: 'TARDANZA', status: 'RECHAZADA', reason: 'Llegué tarde por una gestión familiar.', comment: 'El motivo no corresponde a una justificación.' },
+  ];
+  const at = (time: string) => new Date(`${day}T${time}:00${LIMA_OFFSET}`).toISOString();
+  return plan.map(row => {
+    const sc = store.sectionCourses.find(x => x.id === row.scId)!;
+    const key = `${sc.scheduleId}|${day}`;
+    store.attendance.set(key, new Map([...(store.attendance.get(key) ?? []), [row.enrollmentId, row.attendance]]));
+    const learner = store.students.find(x => x.enrollmentId === row.enrollmentId)!;
+    const created = at('18:00');
+    const reviewed = at('20:00');
+    return {
+      id: store.nextId(), attendanceId: attendanceId(sc, row.enrollmentId, day), studentId: learner.studentId, studentName: studentFullName(learner), studentCode: learner.studentCode,
+      date: day, courseName: store.courses.find(c => c.id === sc.courseId)!.name, attendanceStatus: row.attendance as 'INASISTENCIA' | 'TARDANZA',
+      reason: row.reason, status: row.status, attachmentName: null, attachmentMimeType: null, attachmentSizeBytes: null, reviewComment: row.comment, response: null,
+      createdAt: created, updatedAt: row.status === 'PENDIENTE' ? created : reviewed,
+      history: [
+        { from: null, to: 'PENDIENTE' as const, comment: null, at: created },
+        ...(row.status === 'PENDIENTE' ? [] : [{ from: 'PENDIENTE' as const, to: row.status, comment: row.comment, at: reviewed }]),
+      ],
+    };
+  });
 }
 
 export const sectionStudents = (store: MockStore, sectionId: number) =>

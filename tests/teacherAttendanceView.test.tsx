@@ -267,11 +267,10 @@ test('guardar: primera toma envía causa y motivo; una corrección solo el motiv
   });
 });
 
-test('guardar: con 400 o 409 se muestra el error con texto propio y nunca el éxito ni el mensaje del servidor', async () => {
+test('guardar: con 400 o 409 sin code se muestra texto propio y nunca el éxito ni el mensaje del servidor', async () => {
   const cases: [Reply, RegExp][] = [
     [httpError(400, { message: 'detalle del servidor', code: 'OTRO' }), /No se pudo guardar\. Revisa/],
     [httpError(400, { message: 'detalle del servidor', code: 'ATTENDANCE_REASON_REQUIRED' }), /El motivo es obligatorio/],
-    [httpError(409, { message: 'detalle del servidor', code: 'ATTENDANCE_JUSTIFICATION_APPROVED' }), /justificación aprobada/],
     [httpError(409, { message: 'detalle del servidor' }), /Conflicto al guardar/]
   ];
   for (const [reply, expected] of cases) {
@@ -285,6 +284,86 @@ test('guardar: con 400 o 409 se muestra el error con texto propio y nunca el éx
         assert.ok(!alerts(r).includes('detalle del servidor'));
         assert.ok(!text(r.root).includes('se guardó correctamente'));
         assert.equal(r.root.findByProps({ id: 'attendance-reason-input' }).props.value, 'Corrección', 'el motivo se conserva para reintentar');
+      });
+    });
+  }
+});
+
+// ---------- FRONT #169: etiqueta de justificación y bloqueo ----------
+
+const APPROVED_MESSAGE = 'La asistencia tiene una justificación aprobada; su corrección la realiza Dirección por contingencia';
+const LABELS: Record<JustificationStatus, string> = {
+  PENDIENTE: 'Justificación pendiente', OBSERVADA: 'Justificación observada', APROBADA: 'Justificación aprobada', RECHAZADA: 'Justificación rechazada'
+};
+
+test('etiqueta: las cuatro justificaciones se muestran con texto e ícono y sin justificación no hay etiqueta', async () => {
+  const rows: Row[] = [['INASISTENCIA', 'PENDIENTE'], ['TARDANZA', 'OBSERVADA'], ['INASISTENCIA', 'APROBADA'], ['INASISTENCIA', 'RECHAZADA']];
+  await withAdapter(routes({ rows }), async () => {
+    await renderWithSession(view(), async r => {
+      const shown = text(r.root);
+      for (const label of Object.values(LABELS)) assert.equal(shown.split(label).length - 1, 1, label);
+      const articles = r.root.findAllByType('article');
+      assert.equal(articles.length, 4);
+      articles.forEach((article, i) => {
+        assert.ok(text(article).includes(LABELS[(['PENDIENTE', 'OBSERVADA', 'APROBADA', 'RECHAZADA'] as const)[i]]));
+        assert.ok(article.findAll(n => n.type === 'svg' && n.props['aria-hidden'] === 'true').length >= 1, 'ícono además del texto');
+      });
+    });
+  });
+  await withAdapter(routes({ rows: [['PRESENTE'], ['INASISTENCIA', null]] }), async () => {
+    await renderWithSession(view(), async r => { assert.doesNotMatch(text(r.root), /Justificación (pendiente|observada|aprobada|rechazada)/); });
+  });
+});
+
+test('fila APROBADA: selector deshabilitado con el aviso de Dirección enlazado por aria-describedby', async () => {
+  await withAdapter(routes({ rows: [['INASISTENCIA', 'APROBADA'], ['INASISTENCIA', 'PENDIENTE']] }), async () => {
+    await renderWithSession(view(), async r => {
+      const locked = mark(r, 'Presente', 'Ana Arias');
+      assert.equal(locked.props.disabled, true);
+      const helpId = locked.props['aria-describedby'] as string;
+      assert.equal(text(r.root.findByProps({ id: helpId })), 'Solo Dirección puede corregir esta asistencia.');
+      const open = mark(r, 'Presente', 'Beto Ríos');
+      assert.equal(open.props.disabled, false);
+      assert.equal(open.props['aria-describedby'], undefined);
+    });
+  });
+});
+
+test('guardar: 409 ATTENDANCE_JUSTIFICATION_APPROVED muestra el mensaje del backend y recarga la lista', async () => {
+  let gets = 0;
+  const server = routes({
+    rows: [['PRESENTE'], ['INASISTENCIA', 'PENDIENTE']],
+    get: () => ({ data: dayOf(301, [sessionOf(++gets === 1 ? [['PRESENTE'], ['INASISTENCIA', 'PENDIENTE']] : [['PRESENTE'], ['INASISTENCIA', 'APROBADA']])]) }),
+    put: () => httpError(409, { error: 'Conflict', message: APPROVED_MESSAGE, code: 'ATTENDANCE_JUSTIFICATION_APPROVED' })
+  });
+  await withAdapter(server, async calls => {
+    await renderWithSession(view(), async r => {
+      await click(mark(r, 'Presente', 'Beto Ríos'));
+      await typeReason(r, 'Corrección');
+      await act(async () => { await saveButton(r).props.onClick(); }); await settle();
+      assert.equal(puts(calls).length, 1);
+      assert.match(alerts(r), new RegExp(APPROVED_MESSAGE));
+      assert.equal(gets, 2, 'volvió a consultar');
+      assert.equal(mark(r, 'Presente', 'Beto Ríos').props.disabled, true, 'la fila quedó bloqueada');
+      assert.equal(pressed(r, 'Beto Ríos'), 'INASISTENCIA', 'el borrador se descartó');
+    });
+  });
+});
+
+test('guardar: 409 con el code pero sin mensaje usa el texto propio; 409 sin code no recarga', async () => {
+  for (const [body, expected, reloads] of [
+    [{ error: 'Conflict', message: '  ', code: 'ATTENDANCE_JUSTIFICATION_APPROVED' }, /ya no se puede cambiar; solo Dirección puede corregirla/, true],
+    [{ error: 'Conflict', message: 'detalle del servidor' }, /Conflicto al guardar la asistencia/, false]
+  ] as const) {
+    let gets = 0;
+    await withAdapter(routes({ get: () => { gets++; return { data: dayOf(301, [sessionOf([['PRESENTE'], ['TARDANZA']])]) }; }, put: () => httpError(409, body) }), async () => {
+      await renderWithSession(view(), async r => {
+        await click(mark(r, 'Falta', 'Ana Arias'));
+        await typeReason(r, 'Corrección');
+        await act(async () => { await saveButton(r).props.onClick(); }); await settle();
+        assert.match(alerts(r), expected);
+        assert.ok(!alerts(r).includes('detalle del servidor'));
+        assert.equal(gets, reloads ? 2 : 1);
       });
     });
   }

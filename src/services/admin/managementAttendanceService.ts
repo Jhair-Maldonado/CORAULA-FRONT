@@ -3,6 +3,7 @@ import { isAxiosError } from 'axios';
 import httpClient from '@/services/httpClient';
 import { contractErrorCode } from '@/services/admin/contractErrors';
 import { isIsoDate } from '@/lib/gradeWindowContract';
+import type { JustificationStatus } from '@/types/guardianAttendanceApi';
 import type {
   SaveTeacherAttendanceRequest,
   TeacherAttendanceResponse,
@@ -13,7 +14,8 @@ import type {
 
 // BACK #83 (docs/management-attendance-contingency.md): ManagementSectionCourseAttendanceController.
 // Same request and responses as the teacher portal. GET: ADMINISTRADOR y DIRECTIVO; PUT: solo ADMINISTRADOR.
-// TeacherAttendanceExceptionHandler: only the justification errors carry a code, always with 400. 401/403 never do.
+// TeacherAttendanceExceptionHandler: los errores de causa y motivo llevan code con 400; 401/403 nunca. El PUT de gestión NO tiene la
+// protección del docente (409 ATTENDANCE_JUSTIFICATION_APPROVED): Dirección corrige filas con justificación aprobada.
 const contractStatuses = {
   ATTENDANCE_CONTINGENCY_CAUSE_REQUIRED: [400],
   ATTENDANCE_REASON_REQUIRED: [400],
@@ -27,6 +29,7 @@ export const MANAGEMENT_REASON_REQUIRED_MESSAGE = 'El motivo es obligatorio al r
 export const INVALID_RESPONSE_MESSAGE = 'La respuesta del servidor no coincide con el contrato de asistencia. Actualiza e intenta nuevamente.';
 
 const STATUSES: readonly TeacherAttendanceStatus[] = ['PRESENTE', 'TARDANZA', 'INASISTENCIA'];
+const JUSTIFICATION_STATUSES: readonly JustificationStatus[] = ['PENDIENTE', 'OBSERVADA', 'APROBADA', 'RECHAZADA'];
 
 export class ManagementAttendanceContractError extends Error {
   constructor() { super('La respuesta de asistencia no coincide con el contrato.'); this.name = 'ManagementAttendanceContractError'; }
@@ -41,13 +44,19 @@ function optionalText(value: unknown): string | null { if (value === null) retur
 // @JsonFormat(pattern = "HH:mm")
 function time(value: unknown): string { if (typeof value !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return invalid(); return value; }
 
+/** Estado de la justificación: uno de los cuatro del contrato o null (fila sin falta/tardanza o sin registro). Un valor desconocido rompe el contrato. `justified` se ignora. */
+function justificationStatus(value: unknown): JustificationStatus | null {
+  if (value === null || value === undefined) return null;
+  return JUSTIFICATION_STATUSES.includes(value as JustificationStatus) ? value as JustificationStatus : invalid();
+}
+
 function student(value: unknown): TeacherAttendanceStudentResponse {
   const s = object(value);
   const status = s.status === null ? null : STATUSES.includes(s.status as TeacherAttendanceStatus) ? s.status as TeacherAttendanceStatus : invalid();
   const attendanceId = s.attendanceId === null ? null : id(s.attendanceId);
   return {
     enrollmentId: id(s.enrollmentId), studentId: id(s.studentId), studentCode: optionalText(s.studentCode),
-    fullName: text(s.fullName), attendanceId, status
+    fullName: text(s.fullName), attendanceId, status, justificationStatus: justificationStatus(s.justificationStatus)
   };
 }
 

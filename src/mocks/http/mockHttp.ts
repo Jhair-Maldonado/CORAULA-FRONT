@@ -12,6 +12,8 @@ export interface MockRequest {
   params: Record<string, string>;
   query: Record<string, string>;
   body: unknown;
+  /** Cabeceras de la petición, con los nombres en minúsculas. */
+  headers: Record<string, string>;
   session: MockSession | null;
   store: MockStore;
 }

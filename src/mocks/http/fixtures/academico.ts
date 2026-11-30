@@ -31,8 +31,9 @@ export function attendanceSession(store: MockStore, sc: MockSectionCourse, date:
   const students = sectionStudents(store, sc.sectionId).map(s => {
     const status = attendanceStatus(store, sc, s.enrollmentId!, date);
     const id = status ? attendanceId(sc, s.enrollmentId!, date) : null;
-    // Estado de la justificación vigente (BACK #139): solo existe sobre una asistencia ya registrada.
-    const justificationStatus = id === null ? null : latestJustification(store, id)?.status ?? null;
+    // Estado de la justificación vigente (BACK #139): solo una falta o tardanza registrada puede tenerla; el resto, null.
+    const justifiable = status === 'INASISTENCIA' || status === 'TARDANZA';
+    const justificationStatus = id === null || !justifiable ? null : latestJustification(store, id)?.status ?? null;
     return { enrollmentId: s.enrollmentId!, studentId: s.studentId, studentCode: s.studentCode, fullName: studentFullName(s), attendanceId: id, status, justificationStatus };
   });
   const count = (st: TeacherAttendanceStatus | null) => students.filter(s => s.status === st).length;

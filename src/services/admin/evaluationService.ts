@@ -34,9 +34,16 @@ export const evaluationService = {
   async getCriterion(criterionId: number): Promise<EvaluationCriterion> {
     return (await httpClient.get<EvaluationCriterion>(`${base}/evaluation-criteria/${criterionId}`)).data;
   },
-  async createCriterion(courseId: string | number, input: CreateEvaluationCriterionInput): Promise<EvaluationCriterion> {
-    return (await httpClient.post<EvaluationCriterion>(`${base}/courses/${encodeURIComponent(courseId)}/evaluation-criteria`, input)).data;
+  /**
+   * Crea un criterio (POST /v1/management/courses/{courseId}/evaluation-criteria).
+   * Envía `Idempotency-Key`: con la misma clave y el mismo cuerpo el backend responde 200 con el criterio ya creado
+   * (201 si es nuevo). Errores: 409 IDEMPOTENCY_KEY_IN_PROGRESS, 409 CRITERION_NAME_DUPLICATE, 422 IDEMPOTENCY_KEY_REUSED
+   * (misma clave con otro cuerpo) y 400 IDEMPOTENCY_KEY_INVALID. Ver `criterionSaveError`.
+   */
+  async createCriterion(courseId: string | number, input: CreateEvaluationCriterionInput, idempotencyKey: string): Promise<EvaluationCriterion> {
+    return (await httpClient.post<EvaluationCriterion>(`${base}/courses/${encodeURIComponent(courseId)}/evaluation-criteria`, input, { headers: { 'Idempotency-Key': idempotencyKey } })).data;
   },
+  /** Edita un criterio (PATCH /v1/management/evaluation-criteria/{id}). El PATCH no acepta `Idempotency-Key`. Puede responder 409 CRITERION_NAME_DUPLICATE al renombrar o reactivar. */
   async updateCriterion(criterionId: number, input: UpdateEvaluationCriterionInput): Promise<EvaluationCriterion> {
     return (await httpClient.patch<EvaluationCriterion>(`${base}/evaluation-criteria/${criterionId}`, input)).data;
   },
@@ -85,6 +92,32 @@ export function bimesterAnnulmentErrorMessage(error: unknown): string {
   if (code && annulmentCodeMessages[code]) return annulmentCodeMessages[code];
   if (error.response.status === 409) return 'No se puede anular: el bimestre cambió o entra en conflicto con otro registro. Actualiza la lista.';
   return 'La anulación no está confirmada. Consulta el estado antes de volver a intentar.';
+}
+
+export type CriterionSaveErrorKind = 'uncertain' | 'nameDuplicate' | 'reload' | 'error';
+
+/**
+ * Traduce el fallo de guardar un criterio (alta o edición) a un aviso para la pantalla.
+ * - Sin respuesta (ECONNABORTED, ETIMEDOUT, ERR_NETWORK) en el alta, o 409 IDEMPOTENCY_KEY_IN_PROGRESS → `uncertain`: el servidor pudo guardar el criterio.
+ * - 409 CRITERION_NAME_DUPLICATE → `nameDuplicate`, con el mensaje del backend, para mostrarlo junto al campo Nombre.
+ * - 422 IDEMPOTENCY_KEY_REUSED → `reload`: la clave se regenera y se pide actualizar la lista.
+ * - Cualquier otro caso → `error`, con `evaluationErrorMessage` (incluye el 409 de orden duplicado, que no trae code).
+ * DECISION(FRONT #166): todo POST sin respuesta es incierto, sin distinguir tiempo de espera de red caída.
+ */
+export function criterionSaveError(error: unknown, operation: 'create' | 'update' = 'create'): { kind: CriterionSaveErrorKind; text: string } {
+  if (isAxiosError(error) && !error.response && operation === 'create') {
+    return { kind: 'uncertain', text: 'El servidor sigue procesando. Puede que el criterio ya se haya guardado: actualiza la lista antes de volver a intentar.' };
+  }
+  const code = catalogErrorCode(error);
+  const status = isAxiosError(error) ? error.response?.status : undefined;
+  if (status === 409 && code === 'IDEMPOTENCY_KEY_IN_PROGRESS') return { kind: 'uncertain', text: 'Otra solicitud igual aún se está procesando. Actualiza la lista en unos segundos.' };
+  if (status === 409 && code === 'CRITERION_NAME_DUPLICATE') {
+    const body: unknown = isAxiosError(error) ? error.response?.data : undefined;
+    const message = body && typeof body === 'object' && 'message' in body && typeof body.message === 'string' ? body.message.trim() : '';
+    return { kind: 'nameDuplicate', text: message || 'Ya existe un criterio activo con ese nombre en este curso y periodo' };
+  }
+  if (status === 422 && code === 'IDEMPOTENCY_KEY_REUSED') return { kind: 'reload', text: 'Los datos cambiaron desde el intento anterior. Actualiza la lista y revisa antes de guardar.' };
+  return { kind: 'error', text: evaluationErrorMessage(error) };
 }
 
 export function evaluationErrorMessage(error: unknown): string {

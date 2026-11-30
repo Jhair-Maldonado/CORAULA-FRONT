@@ -17,7 +17,7 @@ import {
   isReasonValid
 } from '@/lib/attendanceJustification';
 import { formatDayLong, isRealDay, limaToday } from '@/lib/limaClock';
-import { teacherAttendanceService, teacherAttendanceLoadErrorMessage, teacherAttendanceSaveErrorMessage } from '@/services/teacher/teacherAttendanceService';
+import { teacherAttendanceService, teacherAttendanceLoadErrorMessage, teacherAttendanceSaveErrorMessage, isJustificationApprovedConflict } from '@/services/teacher/teacherAttendanceService';
 import type { TeacherAttendanceResponse, TeacherAttendanceStatus, TeacherContingencyCause } from '@/types/teacherAttendanceApi';
 import type { TeacherCourseSummaryResponse } from '@/types/teacherCoursesApi';
 import FilaAlumnoAsistencia from './FilaAlumnoAsistencia';
@@ -148,7 +148,11 @@ function AttendancePanel({ course, courses, date, onCourseChange, onDateChange }
         if (mounted.current) setSaveError('La asistencia se guardó, pero no se pudo actualizar la vista. ' + teacherAttendanceLoadErrorMessage(error));
       }
     } catch (error) {
-      if (mounted.current) setSaveError(teacherAttendanceSaveErrorMessage(error));
+      if (mounted.current) {
+        setSaveError(teacherAttendanceSaveErrorMessage(error));
+        // La fila quedó bloqueada en el servidor: se consulta de nuevo para mostrar la etiqueta y bloquear el selector.
+        if (isJustificationApprovedConflict(error)) { setDraft({}); setRevision(n => n + 1); }
+      }
     } finally {
       mutation.current = false;
       if (mounted.current) setSaving(false);

@@ -268,9 +268,9 @@ test('justificaciones (#57) en MOCK: flujo completo apoderado ↔ directivo con 
     api.post(`/v1/management/attendance-justifications/${id}/decision`, { decision, comment: 'Revisado.' }, who);
   const submitPath = (attendanceId: number) => `/v1/guardian/students/57/attendance/${attendanceId}/justifications`;
 
-  // Semillas: PENDIENTE, OBSERVADA y APROBADA sobre faltas reales de Ana, enlazadas con su asistencia.
+  // Semillas: PENDIENTE, OBSERVADA, APROBADA y RECHAZADA sobre faltas reales de Ana, enlazadas con su asistencia.
   const seeds = parseAttendanceJustificationsPage((await api.get('/v1/guardian/students/57/justifications', { ...padre, params: { page: 0, size: 20 } })).data, { page: 0, size: 20, studentId: 57 });
-  assert.deepEqual(seeds.content.map(j => j.status).sort(), ['APROBADA', 'OBSERVADA', 'PENDIENTE']);
+  assert.deepEqual(seeds.content.map(j => j.status).sort(), ['APROBADA', 'OBSERVADA', 'PENDIENTE', 'RECHAZADA']);
   const history = await attendance('2026-09-23', '2026-11-02');
   for (const seed of seeds.content) {
     const record = history.records.find(r => r.attendanceId === seed.attendanceId);
@@ -672,7 +672,7 @@ test('criterios: la configuración, la planilla y los resultados leen del store;
   const pa = { academicPeriodId: 1, name: 'Participación', order: 5, type: 'PARTICIPACION_ACADEMICA' };
   const first = await api.post(url('/courses/101/evaluation-criteria'), pa, auth);
   assert.equal((await api.get(url('/courses/101/evaluation-criteria?academicPeriodId=1'), auth)).data.hasActiveParticipationCriterion, true);
-  assert.equal(await codeOf(api.post(url('/courses/101/evaluation-criteria'), { ...pa, order: 6 }, auth)), '409');
+  assert.equal(await codeOf(api.post(url('/courses/101/evaluation-criteria'), { ...pa, order: 6 }, auth)), '409 CRITERION_NAME_DUPLICATE');
   assert.equal(await codeOf(api.patch(url(`/evaluation-criteria/${first.data.id}`), { active: false }, auth)), 'ok');
   assert.equal((await api.post(url('/courses/101/evaluation-criteria'), { ...pa, order: 6 }, auth)).status, 201);
 
@@ -694,11 +694,50 @@ test('criterios: la configuración, la planilla y los resultados leen del store;
   assert.equal(await codeOf(api.patch(url('/evaluation-criteria/1021'), { active: true }, auth)), '409', 'reactivar en un curso inactivo');
 });
 
+test('criterios (#166): misma clave y mismo cuerpo devuelve 200 con el mismo criterio; otro cuerpo, 422; clave inválida, 400', async () => {
+  const { api, auth } = await sessionWithStore('admin@demo.local', s => { s.publications = []; });
+  const url = '/v1/management/courses/101/evaluation-criteria';
+  const body = { academicPeriodId: 1, name: 'Exposición', description: null, order: 3, type: 'MANUAL' };
+  const withKey = (key: string) => ({ headers: { ...auth.headers, 'Idempotency-Key': key } });
+  const first = await api.post(url, body, withKey('3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab'));
+  assert.equal(first.status, 201);
+  const again = await api.post(url, { ...body, name: ' Exposición ' }, withKey('3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab'));
+  assert.equal(again.status, 200);
+  assert.equal(again.data.id, first.data.id);
+  assert.equal((await api.get(`${url}?academicPeriodId=1`, auth)).data.criteria.length, 3, 'no se duplicó');
+  assert.equal(await codeOf(api.post(url, { ...body, order: 4 }, withKey('3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab'))), '422 IDEMPOTENCY_KEY_REUSED');
+  assert.equal(await codeOf(api.post('/v1/management/courses/102/evaluation-criteria', body, withKey('3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab'))), '422 IDEMPOTENCY_KEY_REUSED', 'otro curso');
+  assert.equal(await codeOf(api.post(url, { ...body, academicPeriodId: 2 }, withKey('3f2b8c1e-aaaa-4bbb-8ccc-0123456789ab'))), '422 IDEMPOTENCY_KEY_REUSED', 'otro periodo');
+  assert.equal(await codeOf(api.post(url, body, withKey('clave con espacios'))), '400 IDEMPOTENCY_KEY_INVALID');
+  assert.equal((await api.post(url, { ...body, name: 'Sin clave', order: 5 }, auth)).status, 201, 'la clave es opcional');
+});
+
+test('criterios (#166): el nombre repetido entre activos da 409 CRITERION_NAME_DUPLICATE en POST y PATCH', async () => {
+  const { api, auth, store } = await sessionWithStore('admin@demo.local', s => { s.publications = []; });
+  const url = '/v1/management/courses/101/evaluation-criteria';
+  const first = (await api.get(`${url}?academicPeriodId=1`, auth)).data.criteria[0];
+  const dup = { academicPeriodId: 1, name: `  ${first.name.toUpperCase()} `, order: 8, type: 'MANUAL' };
+  assert.equal(await codeOf(api.post(url, dup, auth)), '409 CRITERION_NAME_DUPLICATE');
+  const created = await api.post(url, { ...dup, name: 'Cuaderno', order: 9 }, auth);
+  assert.equal(await codeOf(api.patch(`/v1/management/evaluation-criteria/${created.data.id}`, { name: first.name.toLowerCase() }, auth)), '409 CRITERION_NAME_DUPLICATE');
+  assert.equal(await codeOf(api.patch(`/v1/management/evaluation-criteria/${first.id}`, { name: first.name.toUpperCase() }, auth)), 'ok', 'se excluye el propio criterio');
+  // Un PATCH que no renombra ni reactiva no revisa el nombre, aunque ya exista otro activo igual.
+  const twin = await api.post(url, { ...dup, name: 'Gemelo', order: 11 }, auth);
+  const twin2 = store.criteria.find(c => c.id === twin.data.id)!;
+  twin2.name = first.name;
+  assert.equal(await codeOf(api.patch(`/v1/management/evaluation-criteria/${twin.data.id}`, { description: 'Nota' }, auth)), 'ok');
+  twin2.name = 'Gemelo';
+  // Un inactivo no bloquea el nombre, pero reactivarlo con un nombre ya activo sí.
+  await api.patch(`/v1/management/evaluation-criteria/${created.data.id}`, { active: false }, auth);
+  assert.equal((await api.post(url, { ...dup, name: 'Cuaderno', order: 10 }, auth)).status, 201);
+  assert.equal(await codeOf(api.patch(`/v1/management/evaluation-criteria/${created.data.id}`, { active: true }, auth)), '409 CRITERION_NAME_DUPLICATE');
+});
+
 test('criterios: con bimestres publicados la configuración está congelada (STRUCTURE_FROZEN); el service real la lee y DIRECTIVO escribe; el docente no', async () => {
   await asRole('secretaria@demo.local', async () => {
     const config = await evaluationService.getCriteria('101', 1);
     assert.equal(config.criteria.length, 2);
-    await assert.rejects(evaluationService.createCriterion('101', { academicPeriodId: 1, name: 'Nuevo', description: null, order: 3, type: 'MANUAL' }),
+    await assert.rejects(evaluationService.createCriterion('101', { academicPeriodId: 1, name: 'Nuevo', description: null, order: 3, type: 'MANUAL' }, 'clave-congelada'),
       (e: unknown) => isAxiosError(e) && e.response?.status === 409 && (e.response.data as { code?: string }).code === 'STRUCTURE_FROZEN' && evaluationErrorMessage(e).includes('congela'));
     await assert.rejects(evaluationService.updateCriterion(1011, { name: 'Otro' }), (e: unknown) => isAxiosError(e) && (e.response?.data as { code?: string }).code === 'STRUCTURE_FROZEN');
   });
@@ -706,7 +745,7 @@ test('criterios: con bimestres publicados la configuración está congelada (STR
   assert.equal((await api.post('/v1/management/courses/101/evaluation-criteria', { academicPeriodId: 1, name: 'Nuevo', order: 3, type: 'MANUAL' }, auth)).status, 201);
   assert.equal((await api.patch('/v1/management/evaluation-criteria/1011', { name: 'Participación en clase' }, auth)).data.name, 'Participación en clase');
   await asRole('docente@demo.local', async () => {
-    await assert.rejects(evaluationService.createCriterion('101', { academicPeriodId: 1, name: 'Nuevo', description: null, order: 3, type: 'MANUAL' }), (e: unknown) => isAxiosError(e) && e.response?.status === 403);
+    await assert.rejects(evaluationService.createCriterion('101', { academicPeriodId: 1, name: 'Nuevo', description: null, order: 3, type: 'MANUAL' }, 'clave-docente'), (e: unknown) => isAxiosError(e) && e.response?.status === 403);
   });
 });
 
@@ -825,4 +864,26 @@ test('alta individual en MOCK: exige el apoderado principal, lo agrega a guardia
     assert.deepEqual(detail.guardians.map(g => [g.dni, g.primary, g.active, g.relationship]), [['88888888', true, true, 'MOTHER']]);
     await accountAssistanceService.resendStudentCredentials(created.studentId);
   });
+});
+
+test('asistencia (#169): justificationStatus es null sin falta ni tardanza y el mock tiene un día pasado con los cuatro estados', async () => {
+  const { api, auth } = await sessionWithStore('admin@demo.local');
+  const docente = { headers: { Authorization: `Bearer ${(await loginAs(api, 'docente@demo.local')).token}` } };
+  // Día sembrado: último laborable al menos 2 días antes de hoy (NOW = lunes 2 de noviembre de 2026).
+  const day = '2026-10-30';
+  const seen = new Set<string>();
+  for (const sc of [301, 302]) {
+    const gestion = (await api.get(`/v1/management/section-courses/${sc}/attendance`, { ...auth, params: { date: day } })).data;
+    const docenteDay = (await api.get(`/v1/teacher/courses/${sc}/attendance`, { ...docente, params: { date: day } })).data;
+    assert.deepEqual(gestion.sessions[0].students.map((s: { justificationStatus: unknown }) => s.justificationStatus), docenteDay.sessions[0].students.map((s: { justificationStatus: unknown }) => s.justificationStatus));
+    for (const s of gestion.sessions[0].students as { status: string | null; justificationStatus: string | null }[]) {
+      if (s.status !== 'INASISTENCIA' && s.status !== 'TARDANZA') assert.equal(s.justificationStatus, null, `${s.status} no se justifica`);
+      if (s.justificationStatus) seen.add(s.justificationStatus);
+    }
+    assert.ok(gestion.sessions[0].students.some((s: { justificationStatus: unknown }) => s.justificationStatus === null), 'hay alumnos sin justificación');
+  }
+  assert.deepEqual([...seen].sort(), ['APROBADA', 'OBSERVADA', 'PENDIENTE', 'RECHAZADA']);
+  // Hoy no se siembra nada.
+  const today = (await api.get('/v1/management/section-courses/301/attendance', { ...auth, params: { date: '2026-11-02' } })).data;
+  assert.ok(today.sessions[0].students.every((s: { status: unknown; justificationStatus: unknown }) => s.status === null && s.justificationStatus === null));
 });

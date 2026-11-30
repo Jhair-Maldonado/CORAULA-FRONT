@@ -57,9 +57,10 @@ El fixture simplifica: sin matrícula activa todas las rutas dan 404 `STUDENT_NO
 - No se calcula un promedio general ni un porcentaje de asistencia: el DTO de libreta no trae promedio general; se muestran conteos y notas por curso.
 - La línea de referencia del gráfico usa el umbral del backend (nota menor que 11 en riesgo), no el 12 del diseño anterior.
 - La carga independiente por tarjeta reemplaza un `Promise.allSettled` único: permite reintentar solo la tarjeta que falló.
-- El aviso «Módulo en construcción» sigue en las demás vistas del alumno (layout, por ruta).
+- El aviso «Módulo en construcción» sigue en materiales y mensajes (layout, por ruta).
 
 ## Pendientes
-- [ ] Calificaciones, asistencia, materiales y mensajes del alumno siguen con datos de demostración (#173, #174, #187, #176).
+- [x] Asistencia y calificaciones pasaron a datos reales (#173, #174; ver `alumno-asistencia-calificaciones.md`).
+- [ ] Materiales (#52) y mensajes (#187) del alumno siguen con datos de demostración; `src/lib/api.ts` se retira en #176.
 - [x] El perfil expone `reload()` y `failureStatus`: el error de perfil tiene Reintentar y mensaje propio para 401/403.
 - [ ] El perfil no distingue `STUDENT_NOT_FOUND` de `STUDENT_NOT_ENROLLED` (ambos son `notFound`): la vista usa un solo texto.

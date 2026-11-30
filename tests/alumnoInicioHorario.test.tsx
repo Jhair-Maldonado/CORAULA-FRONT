@@ -287,10 +287,10 @@ const studentSession = {
 } as unknown as React.ContextType<typeof AuthContext>;
 const notices = (r: ReactTestRenderer) => r.root.findAll(n => n.props.role === 'status' && typeof n.type === 'string' && text(n).startsWith('Módulo en construcción'));
 
-test('aviso «Módulo en construcción»: ausente en /alumno y /alumno/horario; presente en las demás vistas del alumno', async () => {
+test('aviso «Módulo en construcción»: ausente en /alumno, horario, asistencia y calificaciones; presente solo en materiales y mensajes', async () => {
   const expected: Array<[string, number]> = [
     ['/alumno', 0], ['/alumno/', 0], ['/alumno/horario', 0], ['/alumno/horario/', 0], ['/alumno/horario-x', 1],
-    ['/alumno/calificaciones', 1], ['/alumno/asistencia', 1], ['/alumno/materiales', 1], ['/alumno/mensajes', 1],
+    ['/alumno/calificaciones', 0], ['/alumno/calificaciones/', 0], ['/alumno/asistencia', 0], ['/alumno/materiales', 1], ['/alumno/mensajes', 1],
   ];
   for (const [pathname, count] of expected) {
     await withBackend(() => null, async () => {

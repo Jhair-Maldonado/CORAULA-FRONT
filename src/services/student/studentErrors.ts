@@ -26,12 +26,13 @@ export const STUDENT_NO_CONNECTION = 'No se pudo conectar con el servidor. Inten
 export const STUDENT_NOT_ENROLLED_MESSAGE = 'No tienes una matrícula activa.';
 export const STUDENT_NOT_FOUND_MESSAGE = 'Tu perfil de estudiante no está disponible.';
 
-export type StudentReadSubject = 'schedule' | 'attendance' | 'published' | 'report' | 'sectionCourses';
+export type StudentReadSubject = 'schedule' | 'attendance' | 'published' | 'report' | 'reportPdf' | 'sectionCourses';
 const generic: Record<StudentReadSubject, string> = {
   schedule: 'No se pudo cargar tu horario. Intenta nuevamente.',
   attendance: 'No se pudo cargar tu asistencia. Intenta nuevamente.',
   published: 'No se pudieron cargar tus libretas publicadas. Intenta nuevamente.',
   report: 'No se pudo cargar tu libreta. Intenta nuevamente.',
+  reportPdf: 'No se pudo descargar tu libreta. Intenta nuevamente.',
   sectionCourses: 'No se pudieron cargar tus cursos. Intenta nuevamente.',
 };
 const codeMessages: Record<StudentPortalErrorCode, string> = {
@@ -53,7 +54,7 @@ export function studentReadErrorMessage(error: unknown, subject: StudentReadSubj
   if (status === 403) return STUDENT_NO_ACCESS;
   const code = studentPortalErrorCode(error);
   if (code) return codeMessages[code];
-  if (status === 404) return subject === 'report' ? codeMessages.REPORT_NOT_FOUND : STUDENT_NOT_FOUND_MESSAGE;
+  if (status === 404) return subject === 'report' || subject === 'reportPdf' ? codeMessages.REPORT_NOT_FOUND : STUDENT_NOT_FOUND_MESSAGE;
   if (status === 400) return subject === 'attendance' ? codeMessages.DATE_RANGE_INVALID : codeMessages.VALIDATION_ERROR;
   return generic[subject];
 }

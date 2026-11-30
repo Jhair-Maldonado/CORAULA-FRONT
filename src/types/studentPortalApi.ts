@@ -10,6 +10,7 @@ export type {
   GuardianAttendanceResponse as StudentAttendanceResponse,
 } from './guardianAttendanceApi';
 export type {
+  GuardianReportPdf as StudentReportPdf,
   GuardianBimesterReport as StudentBimesterReport,
   GuardianPublishedBimester as StudentPublishedBimester,
 } from './guardianReportApi';

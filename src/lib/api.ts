@@ -29,16 +29,12 @@ import {
 } from './mocks/mockPadres';
 
 import {
-  CalificacionesAlumnoData,
-  ResumenAsistenciaAlumno,
   MaterialesAlumnoData,
   ContactoDocenteAlumno
 } from '@/types/alumno';
 
 import {
   MOCK_ALUMNO_ID,
-  MOCK_CALIFICACIONES_ALUMNO,
-  MOCK_ASISTENCIA_ALUMNO,
   MOCK_MATERIALES_ALUMNO,
   MOCK_MENSAJES_DOCENTES,
 } from './mocks/mockAlumno';
@@ -79,7 +75,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1
 // Retardo simulado para validar estados de carga (Loading skeleton / spinners)
 const mockDelay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// TODO(#176): getAuthToken, fetchWithAuth y la clave coraula_token siguen en uso (alumno: calificaciones, asistencia, materiales y mensajes; más funciones heredadas); se retiran junto con src/lib/api.ts.
+// TODO(#176): getAuthToken, fetchWithAuth y coraula_token siguen en uso (alumno: materiales y mensajes; docente: chat; funciones heredadas del apoderado sin importadores); se retiran junto con src/lib/api.ts.
 /**
  * Obtiene el token de autenticación almacenado en el navegador (cliente)
  */
@@ -434,45 +430,6 @@ export async function enviarMensajeChat(contactoId: string, texto: string): Prom
 // ==========================================
 // 9. MÓDULO ALUMNO (PORTAL DEL ESTUDIANTE)
 // ==========================================
-
-/**
- * Obtiene el registro de calificaciones del alumno con desglose y tendencias (Pantalla 3)
- */
-export async function getCalificacionesAlumno(
-  periodo?: string,
-  curso?: string
-): Promise<CalificacionesAlumnoData> {
-  if (simulated('alumno')) {
-    await mockDelay(300);
-    let data = { ...MOCK_CALIFICACIONES_ALUMNO };
-    if (curso && curso !== 'Todos los cursos') {
-      data = {
-        ...data,
-        cursos: data.cursos.filter(c => c.curso.toLowerCase() === curso.toLowerCase())
-      };
-    }
-    return data;
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/calificaciones con query params (?periodo, ?curso)
-  const query = new URLSearchParams();
-  if (periodo) query.set('periodo', periodo);
-  if (curso && curso !== 'Todos los cursos') query.set('curso', curso);
-  return fetchWithAuth<CalificacionesAlumnoData>(`/alumno/calificaciones?${query.toString()}`);
-}
-
-/**
- * Obtiene el reporte y marcaciones de asistencia del alumno (Pantalla 2)
- */
-export async function getAsistenciaAlumno(mes?: string): Promise<ResumenAsistenciaAlumno> {
-  if (simulated('alumno')) {
-    await mockDelay(250);
-    return { ...MOCK_ASISTENCIA_ALUMNO };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/asistencia (?mes)
-  const query = new URLSearchParams();
-  if (mes) query.set('mes', mes);
-  return fetchWithAuth<ResumenAsistenciaAlumno>(`/alumno/asistencia?${query.toString()}`);
-}
 
 /**
  * Obtiene el repositorio de materiales y guías de estudio del alumno (Pantalla 5)

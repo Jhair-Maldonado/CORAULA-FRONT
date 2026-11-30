@@ -49,7 +49,7 @@ test('attendance: respeta from y to', async () => {
 test('DOCENTE y APODERADO reciben 403 en todas las rutas del alumno', async () => {
   for (const email of ['docente@demo.local', 'padre@demo.local']) {
     const http = await client(email);
-    for (const url of ['/v1/student/me', '/v1/student/schedule', '/v1/student/section-courses', '/v1/student/bimesters/published', '/v1/student/bimesters/13/report']) {
+    for (const url of ['/v1/student/me', '/v1/student/schedule', '/v1/student/section-courses', '/v1/student/bimesters/published', '/v1/student/bimesters/13/report', '/v1/student/bimesters/13/report.pdf']) {
       const res = await http.get(url);
       assert.equal(res.status, 403, `${email} ${url}`);
       assert.equal(code(res.data), undefined);
@@ -70,4 +70,29 @@ test('report: bimestre no publicado → 409 REPORT_NOT_PUBLISHED; inexistente �
   assert.equal(missing.status, 404);
   assert.equal(code(missing.data), 'REPORT_NOT_FOUND');
   assert.equal((await http.get('/v1/student/bimesters/abc/report')).status, 400);
+});
+
+test('report.pdf: 200 con application/pdf, attachment saneado y no-store; el blob empieza con %PDF', async () => {
+  const http = await client('alumno@demo.local');
+  const res = await http.get('/v1/student/bimesters/13/report.pdf', { responseType: 'blob' });
+  assert.equal(res.status, 200);
+  assert.match(String(res.headers['content-type']), /^application\/pdf/);
+  assert.match(String(res.headers['content-disposition']), /^attachment; filename="libreta-[A-Za-z0-9_-]+-3\.pdf"$/);
+  assert.equal(res.headers['cache-control'], 'no-store');
+  assert.ok(res.data instanceof Blob && res.data.size > 0);
+  assert.equal(await (res.data as Blob).slice(0, 4).text(), '%PDF');
+});
+
+test('report.pdf: 409 REPORT_NOT_PUBLISHED, 404 REPORT_NOT_FOUND y 400 con id inválido', async () => {
+  const http = await client('alumno@demo.local');
+  const store = createMockStore(() => NOW);
+  const unpublished = store.bimesters.find(b => !store.publications.some(p => p.bimesterId === b.id));
+  assert.ok(unpublished);
+  const conflict = await http.get(`/v1/student/bimesters/${unpublished.id}/report.pdf`);
+  assert.equal(conflict.status, 409);
+  assert.equal(code(conflict.data), 'REPORT_NOT_PUBLISHED');
+  const missing = await http.get('/v1/student/bimesters/999999/report.pdf');
+  assert.equal(missing.status, 404);
+  assert.equal(code(missing.data), 'REPORT_NOT_FOUND');
+  assert.equal((await http.get('/v1/student/bimesters/abc/report.pdf')).status, 400);
 });

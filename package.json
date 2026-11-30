@@ -8,7 +8,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test tests/*.test.mjs tests/*.test.tsx",
+    "test": "tsx --test tests/*.test.mjs tests/*.test.tsx tests/*.test.ts",
     "test:coverage": "c8 npm test"
   },
   "dependencies": {

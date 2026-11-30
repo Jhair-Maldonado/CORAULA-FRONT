@@ -4,7 +4,7 @@ import type { StudentAttendanceRecord, StudentSectionCourse } from '@/types/stud
 import { isRealDay } from '@/lib/limaClock';
 import { fail, ok, positiveInt, type MockReply, type MockRequest, type MockRoute } from '../mockHttp';
 import { scheduleBlocks } from './academico';
-import { report } from './apoderado';
+import { buildMiniPdf, report } from './apoderado';
 import { attendanceSessions, latestJustification, studentFullName, type MockStore } from './shared';
 
 const ESTUDIANTE = ['ESTUDIANTE'] as const;
@@ -20,7 +20,6 @@ type StudentRow = MockStore['students'][number];
  * SIMPLIFICACIÓN: sin matrícula activa todas las rutas responden 404 `STUDENT_NOT_ENROLLED`; el backend sí permite historial
  * de `attendance` y `bimesters` para quien tuvo matrícula (docs/student-portal.md).
  */
-/** Matrícula activa del estudiante de la sesión, o la respuesta 404 que da el backend. */
 function enrolled(store: MockStore): { reply: MockReply } | { reply?: undefined; student: StudentRow; sectionId: number; enrollmentId: number } {
   const s = store.students.find(x => x.studentId === DEMO_STUDENT_ID);
   if (!s || s.sectionId === null || s.level === null || s.grade === null || s.enrollmentId === null) {
@@ -41,6 +40,21 @@ function publishedFor(store: MockStore, enrollmentId: number) {
     .map(p => ({ p, b: store.bimesters.find(b => b.id === p.bimesterId)! }))
     .sort((x, y) => y.b.number - x.b.number);
 }
+
+/** Validación común de `report` y `report.pdf`: matrícula, bimestre, publicación y pertenencia; si todo cuadra, la libreta. */
+function publishedReportFor({ store, params }: MockRequest): MockReply | ReturnType<typeof report> {
+  const current = enrolled(store);
+  if (current.reply) return current.reply;
+  const bimesterId = positiveInt(params.bimesterId);
+  if (bimesterId === null) return fail(400, 'El bimestre no es válido.', 'VALIDATION_ERROR');
+  if (!store.bimesters.some(b => b.id === bimesterId)) return fail(404, 'La libreta no existe.', 'REPORT_NOT_FOUND');
+  const publication = store.publications.find(p => p.bimesterId === bimesterId);
+  if (!publication) return fail(409, 'La libreta no está publicada.', 'REPORT_NOT_PUBLISHED');
+  // Como el backend: quien no estaba matriculado al publicar no tiene libreta de ese bimestre.
+  if (!publication.enrollmentIds.includes(current.enrollmentId)) return fail(404, 'La libreta no existe.', 'REPORT_NOT_FOUND');
+  return report(store, current.student.studentId, bimesterId);
+}
+const isReply = (value: unknown): value is MockReply => typeof value === 'object' && value !== null && 'status' in value;
 
 export const alumnoRoutes: MockRoute[] = [
   {
@@ -114,17 +128,24 @@ export const alumnoRoutes: MockRoute[] = [
   },
   {
     method: 'GET', pattern: '/v1/student/bimesters/:bimesterId/report', roles: ESTUDIANTE,
-    handler: ({ store, params }) => {
-      const current = enrolled(store);
-      if (current.reply) return current.reply;
-      const bimesterId = positiveInt(params.bimesterId);
-      if (bimesterId === null) return fail(400, 'El bimestre no es válido.', 'VALIDATION_ERROR');
-      if (!store.bimesters.some(b => b.id === bimesterId)) return fail(404, 'La libreta no existe.', 'REPORT_NOT_FOUND');
-      const publication = store.publications.find(p => p.bimesterId === bimesterId);
-      if (!publication) return fail(409, 'La libreta no está publicada.', 'REPORT_NOT_PUBLISHED');
-      // Como el backend: quien no estaba matriculado al publicar no tiene libreta de ese bimestre.
-      if (!publication.enrollmentIds.includes(current.enrollmentId)) return fail(404, 'La libreta no existe.', 'REPORT_NOT_FOUND');
-      return ok(report(store, current.student.studentId, bimesterId), 200, { 'cache-control': 'no-store' });
+    handler: request => {
+      const result = publishedReportFor(request);
+      return isReply(result) ? result : ok(result, 200, { 'cache-control': 'no-store' });
+    },
+  },
+  {
+    method: 'GET', pattern: '/v1/student/bimesters/:bimesterId/report.pdf', roles: ESTUDIANTE,
+    handler: request => {
+      const result = publishedReportFor(request);
+      if (isReply(result)) return result;
+      const pdf = buildMiniPdf([
+        'CORAULA - Libreta de notas (MODO SIMULADO)', result.student.fullName, `${result.period.name} - ${result.bimester.name}`, '',
+        ...result.courses.map(c => `${c.name}: ${c.grade ?? 'Sin nota'}`),
+      ]);
+      const code = (result.student.code ?? 'alumno').replace(/[^A-Za-z0-9_-]/g, '') || 'alumno';
+      return ok(new Blob([pdf as BlobPart], { type: 'application/pdf' }), 200, {
+        'content-type': 'application/pdf', 'content-disposition': `attachment; filename="libreta-${code}-${result.bimester.number}.pdf"`, 'cache-control': 'no-store',
+      });
     },
   },
 ];

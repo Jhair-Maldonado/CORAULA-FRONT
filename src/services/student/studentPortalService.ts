@@ -1,10 +1,11 @@
 import httpClient from '@/services/httpClient';
+import { guardianReportFileName, withJsonErrorBody } from '@/services/padres/guardianReportService';
 import {
   GuardianContractError, parseGuardianAttendance, parseGuardianReport, parsePublishedBimesters,
 } from '@/lib/guardianContract';
 import { SCHOOL_DAYS } from '@/types/studentPortalApi';
 import type {
-  StudentAttendanceResponse, StudentBimesterReport, StudentPublishedBimester, StudentScheduleBlock, StudentSectionCourse,
+  StudentAttendanceResponse, StudentBimesterReport, StudentPublishedBimester, StudentReportPdf, StudentScheduleBlock, StudentSectionCourse,
 } from '@/types/studentPortalApi';
 
 const HOUR = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -74,6 +75,31 @@ export const studentPortalService = {
     if (!isId(bimesterId)) throw new GuardianContractError('libreta');
     const response = await httpClient.get<unknown>(`/v1/student/bimesters/${bimesterId}/report`, { signal });
     return parseGuardianReport(response.data, { studentId: expectedStudentId, bimesterId });
+  },
+
+  /**
+   * `GET /v1/student/bimesters/{bimesterId}/report.pdf`: PDF de la libreta como blob (lleva el JWT; no hay URL pública).
+   * Exige 200, blob no vacío y `application/pdf`; el nombre sale de `Content-Disposition` saneado o de `options.fallbackName`.
+   * 404 `REPORT_NOT_FOUND` y 409 `REPORT_NOT_PUBLISHED` llegan como Blob JSON y se convierten para que `studentPortalErrorCode`
+   * los lea. Quien lo descargue debe liberar el object URL después.
+   */
+  async reportPdf(bimesterId: number, options: { fallbackName?: string; signal?: AbortSignal } = {}): Promise<StudentReportPdf> {
+    if (!isId(bimesterId)) throw new GuardianContractError('libreta en PDF');
+    let response;
+    try {
+      response = await httpClient.get<unknown>(`/v1/student/bimesters/${bimesterId}/report.pdf`, {
+        responseType: 'blob', headers: { Accept: 'application/pdf' }, signal: options.signal,
+      });
+    } catch (error) {
+      throw await withJsonErrorBody(error);
+    }
+    const blob = response.data;
+    const type = String(response.headers?.['content-type'] ?? '');
+    if (response.status !== 200 || !(blob instanceof Blob) || blob.size === 0 || !/^application\/pdf\b/i.test(type)) {
+      throw new GuardianContractError('libreta en PDF');
+    }
+    const fallback = options.fallbackName ?? `libreta-alumno-${bimesterId}.pdf`;
+    return { blob, fileName: guardianReportFileName(response.headers?.['content-disposition'], fallback) };
   },
 
   /** `GET /v1/student/section-courses`: cursos de la sección propia. 404 `STUDENT_NOT_ENROLLED` sin matrícula activa. */

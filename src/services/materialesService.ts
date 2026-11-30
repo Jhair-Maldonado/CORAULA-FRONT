@@ -1,6 +1,6 @@
 import httpClient from './httpClient';
 import { MaterialEstudioAlumno } from '@/types/alumno';
-import { getCalificacionesAlumno, getMaterialesAlumno } from '@/lib/api';
+import { getMaterialesAlumno } from '@/lib/api';
 import { coursesService } from './admin/coursesService';
 
 export const MAX_MATERIAL_FILE_SIZE_BYTES = 15 * 1024 * 1024; // 15 MB
@@ -236,27 +236,7 @@ export async function getAlumnoCursosAsignados(): Promise<CursoAsignadoAlumno[]>
     // Si la llamada administrativa falla (por rol o autenticación de estudiante), procedemos con cursos del alumno
   }
 
-  // 3. Fallback de asignación por matrícula/calificaciones del alumno
-  try {
-    const calif = await getCalificacionesAlumno();
-    if (calif?.cursos && calif.cursos.length > 0) {
-      return calif.cursos.map(c => {
-        const slug = slugifyCurso(c.curso);
-        return {
-          id: c.id,
-          curso: c.curso,
-          slug,
-          codigo: c.id,
-          docente: c.docenteTitular || 'Docente titular',
-          count: contarMateriales(c.curso, slug)
-        };
-      });
-    }
-  } catch {
-    // Continúa con fallback por materiales
-  }
-
-  // 4. Fallback final: consolidar nombres únicos presentes en materiales
+  // 3. Fallback final: consolidar nombres únicos presentes en materiales
   const nombresUnicos = Array.from(new Set(materiales.map(m => m.curso)));
   return nombresUnicos.map(name => {
     const slug = slugifyCurso(name);

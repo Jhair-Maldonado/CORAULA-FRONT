@@ -15,6 +15,7 @@ import type { ActivityGradeHistoryEntry } from '@/types/managementActivitiesApi'
 import type { ClassMaterial } from '@/types/teacherMaterialsApi';
 import type { StaffAccountSummary } from '@/types/staffAccountApi';
 import type { AuditDetailResponse } from '@/types/auditApi';
+import type { SecurityAlertResponse } from '@/types/securityAlertsApi';
 
 /** `accountActive`: estado de la cuenta de acceso, independiente de `active` (el docente). */
 export interface MockTeacher extends TeacherResponse { personId: number; email: string | null; accountActive: boolean }
@@ -101,6 +102,8 @@ export interface MockStore {
   /** Cuentas de Secretaría (DIRECTIVO). */
   staff: StaffAccountSummary[];
   audit: AuditDetailResponse[];
+  /** Alertas de seguridad: la revisión (POST /security-alerts/{id}/review) las modifica en memoria. */
+  securityAlerts: SecurityAlertResponse[];
 }
 
 export const LIMA_OFFSET = '-05:00';
@@ -301,11 +304,13 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     materials: [],
     staff: STAFF.map(a => ({ ...a })),
     audit: [],
+    securityAlerts: [],
   };
   store.justifications = seedJustifications(store);
   seedActivities(store);
   store.materials = seedMaterials(store);
   store.audit = seedAudit(store);
+  store.securityAlerts = seedSecurityAlerts();
   return store;
 }
 
@@ -361,6 +366,25 @@ function seedMaterials(store: MockStore): ClassMaterial[] {
       status: 'RETIRADO', withdrawnAt: '2026-09-20T15:00:00Z', withdrawnByUserId: teacherUserId(201), withdrawalReason: 'Contenía un error en el enunciado 4.',
     }),
     material(302, 'Lectura del mes', 'Texto para la comprensión lectora.', docx, 'lectura-del-mes.docx', 51_200),
+  ];
+}
+
+/** Alertas ficticias que cubren los siete tipos de evidencia y los tres estados. Usuarios 1 y 2 son los de la auditoría simulada. */
+function seedSecurityAlerts(): SecurityAlertResponse[] {
+  const alert = (id: number, type: string, userId: number, evidence: Record<string, unknown>, createdAt: string,
+    review?: { state: 'REVIEWED' | 'DISMISSED'; by: number; reason: string; at: string }): SecurityAlertResponse => ({
+    id, type, userId, evidence, createdAt, state: review?.state ?? 'OPEN',
+    reviewedBy: review?.by ?? null, reviewReason: review?.reason ?? null, reviewedAt: review?.at ?? null,
+  });
+  return [
+    alert(6, 'MASS_GRADES', 2, { count: 21, threshold: 20, windowMinutes: 10 }, '2026-10-20T15:05:00Z'),
+    alert(5, 'DIFFERENT_ACTIVE_SESSION', 3, { rule: 'DIFFERENT_ACTIVE_SESSION' }, '2026-10-19T13:40:00Z'),
+    alert(4, 'ACCOUNT_LOCKED', 5, { rule: 'ACCOUNT_LOCKED' }, '2026-10-18T22:10:00Z',
+      { state: 'REVIEWED', by: 1, reason: 'La persona olvidó su contraseña; se le restableció el acceso.', at: '2026-10-19T14:00:00Z' }),
+    alert(3, 'OUTSIDE_SCHOOL_HOURS', 4, { rule: 'OUTSIDE_SCHOOL_HOURS' }, '2026-10-17T03:30:00Z',
+      { state: 'DISMISSED', by: 1, reason: 'Ingreso esperado: revisión de notas antes del cierre del bimestre.', at: '2026-10-17T14:20:00Z' }),
+    alert(2, 'NEW_DEVICE', 2, { rule: 'NEW_DEVICE' }, '2026-10-16T12:15:00Z'),
+    alert(1, 'MASS_ATTENDANCE', 1, { count: 45, threshold: 40, windowMinutes: 10 }, '2026-10-15T16:00:00Z'),
   ];
 }
 

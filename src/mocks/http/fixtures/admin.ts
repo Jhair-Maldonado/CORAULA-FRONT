@@ -19,6 +19,8 @@ import {
 const MANAGEMENT = ['ADMINISTRADOR', 'DIRECTIVO'] as const;
 // Réplica de AccountEmailPolicy del backend.
 const MOCK_ACCOUNT_EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
+const ALERT_STATES = ['OPEN', 'REVIEWED', 'DISMISSED'];
+const ALERT_TYPES = ['DIFFERENT_ACTIVE_SESSION', 'NEW_DEVICE', 'OUTSIDE_SCHOOL_HOURS', 'ACCOUNT_LOCKED', 'MASS_GRADES', 'MASS_ATTENDANCE', 'MASS_ACCOUNTS'];
 const DECISIONS: readonly JustificationDecisionRequest['decision'][] = ['APROBADA', 'RECHAZADA', 'OBSERVADA'];
 
 function summary(s: StudentDetailResponse): StudentSummaryResponse {
@@ -470,6 +472,47 @@ const academicRoutes: MockRoute[] = [
   {
     method: 'GET', pattern: '/v1/management/audit/:id', roles: ADMIN_ONLY,
     handler: ({ store, params }) => { const e = store.audit.find(x => x.id === positiveInt(params.id)); return e ? ok(e) : fail(404, 'El evento de auditoría no existe.'); },
+  },
+  {
+    // Réplica de SecurityAlertsController: paginación y filtros validados (400), orden por fecha descendente, from inclusivo y to exclusivo.
+    method: 'GET', pattern: '/v1/management/security-alerts', roles: ADMIN_ONLY,
+    handler: ({ store, query }) => {
+      const paging = pageParams(query);
+      if (!paging) return fail(400, 'La paginación no es válida.', 'VALIDATION_ERROR');
+      if (query.state !== undefined && !ALERT_STATES.includes(query.state)) return fail(400, 'El estado no es válido.', 'VALIDATION_ERROR');
+      if (query.type !== undefined && !ALERT_TYPES.includes(query.type)) return fail(400, 'El tipo no es válido.', 'VALIDATION_ERROR');
+      const userId = query.userId === undefined ? null : positiveInt(query.userId);
+      if (query.userId !== undefined && userId === null) return fail(400, 'El usuario no es válido.', 'VALIDATION_ERROR');
+      const from = query.from === undefined ? null : Date.parse(query.from);
+      const to = query.to === undefined ? null : Date.parse(query.to);
+      if ((from !== null && Number.isNaN(from)) || (to !== null && Number.isNaN(to)) || (from !== null && to !== null && from >= to)) {
+        return fail(400, 'El rango de fechas no es válido.', 'VALIDATION_ERROR');
+      }
+      const list = store.securityAlerts
+        .filter(a => (query.state === undefined || a.state === query.state) && (query.type === undefined || a.type === query.type)
+          && (userId === null || a.userId === userId)
+          && (from === null || Date.parse(a.createdAt) >= from) && (to === null || Date.parse(a.createdAt) < to))
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
+      return ok(pageOf(list, paging.page, paging.size));
+    },
+  },
+  {
+    // Es POST (no PATCH) y la revisión es irreversible. Como @Valid: el cuerpo se valida (400) antes de buscar la alerta (404); revisada = 409.
+    method: 'POST', pattern: '/v1/management/security-alerts/:id/review', roles: ADMIN_ONLY,
+    handler: ({ store, params, body }) => {
+      const { state, reason } = asObject(body);
+      const text = typeof reason === 'string' ? reason.trim() : '';
+      const id = positiveInt(params.id);
+      if ((state !== 'REVIEWED' && state !== 'DISMISSED') || text.length < 1 || text.length > 1000 || /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.test(text) || id === null) {
+        return fail(400, 'Solicitud de alerta inválida.', 'VALIDATION_ERROR');
+      }
+      const alert = store.securityAlerts.find(a => a.id === id);
+      if (!alert) return fail(404, 'Alerta no disponible.', 'SECURITY_ALERT_NOT_FOUND');
+      if (alert.state !== 'OPEN') return fail(409, 'La alerta ya fue revisada.', 'SECURITY_ALERT_ALREADY_REVIEWED');
+      // El usuario 1 es el administrador de la auditoría simulada.
+      Object.assign(alert, { state, reviewedBy: 1, reviewReason: text, reviewedAt: store.now().toISOString() });
+      return ok(alert);
+    },
   },
   // Escrituras de los flujos restaurados en la épica #151 (perfil del alumno y del docente): se aplican en memoria.
   studentState('suspend'),

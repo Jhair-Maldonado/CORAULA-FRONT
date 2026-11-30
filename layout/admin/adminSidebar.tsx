@@ -269,6 +269,7 @@ export const AdminSidebar = () => {
               </Link>
               <button
                 onClick={handleLogout}
+                disabled={authContext?.loggingOut}
                 className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors shrink-0 cursor-pointer"
                 title="Cerrar sesión"
               >
@@ -288,6 +289,7 @@ export const AdminSidebar = () => {
             </Link>
             <button
               onClick={handleLogout}
+                disabled={authContext?.loggingOut}
               title="Cerrar sesión"
               className="w-8 h-8 rounded-xl bg-rose-50 border border-rose-200 text-rose-600 flex items-center justify-center cursor-pointer hover:bg-rose-100 transition-colors"
             >

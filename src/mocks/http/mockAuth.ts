@@ -60,6 +60,13 @@ export const authRoutes: MockRoute[] = [
     },
   },
   {
+    // 204 sin cuerpo, para los cinco roles (como la matriz del backend). El token simulado no se revoca de verdad.
+    method: 'POST',
+    pattern: '/v1/auth/logout',
+    roles: ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE'],
+    handler: () => ok(undefined, 204),
+  },
+  {
     method: 'POST',
     pattern: '/v1/auth/change-password',
     roles: ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE'],

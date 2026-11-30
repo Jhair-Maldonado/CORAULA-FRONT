@@ -28,6 +28,7 @@ export const DocenteNav = () => {
         </Link>
         <button
           onClick={handleLogout}
+          disabled={authContext?.loggingOut}
           className="flex items-center gap-2 px-3 py-1.5 bg-blue-700 hover:bg-red-600 rounded-lg transition-colors text-sm font-medium cursor-pointer"
           title="Cerrar sesión"
         >

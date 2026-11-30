@@ -21,10 +21,12 @@ import { authService } from '@/services/authService';
 import { AuthContext } from '@/contexts/AuthContext';
 import { isPortalUserRole, isStaffRole, postLoginPath } from '@/utils/authRoutes';
 import { isAxiosError } from 'axios';
+import { useAuthNotice } from '@/hooks/useAuthNotice';
 
 export default function LoginAdministrador() {
   const router = useRouter();
   const authContext = React.useContext(AuthContext);
+  const authNotice = useAuthNotice();
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -241,6 +243,12 @@ export default function LoginAdministrador() {
                     ¿Olvidaste tu contraseña?
                   </button>
                 </div>
+
+                {authNotice && (
+                  <div role="status" className="text-center bg-accent-soft text-ink text-xs py-2 px-3 rounded-xl border border-line font-medium">
+                    {authNotice}
+                  </div>
+                )}
 
                 {errorMsg && (
                   <div role="alert" aria-live="assertive" className="text-center bg-red-50 text-red-600 text-xs py-2 px-3 rounded-xl border border-red-100 font-medium">

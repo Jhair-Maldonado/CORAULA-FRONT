@@ -4,7 +4,10 @@ import React, { createContext, useState, useEffect, ReactNode, useCallback, useR
 import { useRouter } from 'next/navigation';
 import { jwtDecode } from 'jwt-decode';
 import { BackendRole } from '@/types';
-import { PASSWORD_CHANGE_REQUIRED_EVENT } from '@/services/httpClient';
+import { PASSWORD_CHANGE_REQUIRED_EVENT, UNAUTHORIZED_EVENT } from '@/services/httpClient';
+import { authService } from '@/services/authService';
+import { setAuthNotice } from '@/utils/authNotice';
+import { isStaffRole, loginPathForRole } from '@/utils/authRoutes';
 
 export type AuthStatus = 'loading' | 'authenticated' | 'unauthenticated';
 
@@ -18,6 +21,8 @@ interface AuthContextType {
    * AuthProvider siempre lo define; es opcional solo para que los dobles de prueba existentes sigan siendo válidos.
    */
   passwordChangeRequired?: boolean;
+  /** Hay un cierre de sesión voluntario en curso: las pantallas no deben redirigir por su cuenta ni repetir el cierre. Opcional por los dobles de prueba. */
+  loggingOut?: boolean;
   login: (token: string, role: BackendRole, passwordChangeRequired?: boolean) => void;
   logout: () => void;
   validateSession: () => void;
@@ -37,6 +42,18 @@ interface JwtPayloadWithExp {
 
 const ALLOWED_ROLES: BackendRole[] = ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE', 'ESTUDIANTE', 'APODERADO'];
 
+/** Token guardado, decodificable y aún vigente (solo entonces el backend puede revocarlo); null en otro caso. */
+function usableStoredToken(): string | null {
+  const stored = localStorage.getItem('token');
+  if (!stored) return null;
+  try {
+    const { exp } = jwtDecode<JwtPayloadWithExp>(stored);
+    return exp && exp * 1000 > Date.now() ? stored : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Proveedor de autenticación que envuelve la aplicación en el RootLayout.
  * Gestiona el ciclo de vida del JWT, sincronización de pestañas (multi-tab) y auto-expiración.
@@ -50,6 +67,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [passwordChangeRequired, setPasswordChangeRequired] = useState<boolean>(false);
   // Token para el que el backend respondió 403 PASSWORD_CHANGE_REQUIRED aunque su claim no lo indicara.
   const serverRequiredTokenRef = useRef<string | null>(null);
+  const logoutInFlightRef = useRef(false);
+  const [loggingOut, setLoggingOut] = useState(false);
 
   const invalidateSession = useCallback(() => {
     localStorage.removeItem('token');
@@ -125,8 +144,24 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   }, [status, token, invalidateSession]);
 
   useEffect(() => {
-    const handleUnauthorized = () => {
+    const handleUnauthorized = (event: Event) => {
+      // El cierre voluntario ya limpió la sesión y navegará a `/`: un 401 de otra petición no debe provocar una segunda navegación.
+      if (logoutInFlightRef.current) return;
+      const code = (event as CustomEvent<{ code?: unknown } | null>).detail?.code;
+      if (code !== 'SESSION_REVOKED') {
+        invalidateSession();
+        return;
+      }
+      // DECISION(#186): el rol se lee ANTES de invalidar. Con varios 401 simultáneos solo el primero encuentra rol
+      // en el disco, así que el aviso y la redirección no se duplican. No se llama al logout del backend: la sesión ya está revocada.
+      const storedRole = localStorage.getItem('role') as BackendRole | null;
+      if (!storedRole || !ALLOWED_ROLES.includes(storedRole)) {
+        invalidateSession();
+        return;
+      }
+      setAuthNotice(isStaffRole(storedRole) ? 'SESSION_REVOKED_STAFF' : 'SESSION_REVOKED');
       invalidateSession();
+      window.location.replace(loginPathForRole(storedRole));
     };
 
     const handlePasswordChangeRequired = () => {
@@ -140,12 +175,12 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       }
     };
 
-    window.addEventListener('auth:unauthorized', handleUnauthorized);
+    window.addEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
     window.addEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
     window.addEventListener('storage', handleStorageChange);
 
     return () => {
-      window.removeEventListener('auth:unauthorized', handleUnauthorized);
+      window.removeEventListener(UNAUTHORIZED_EVENT, handleUnauthorized);
       window.removeEventListener(PASSWORD_CHANGE_REQUIRED_EVENT, handlePasswordChangeRequired);
       window.removeEventListener('storage', handleStorageChange);
     };
@@ -212,22 +247,38 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
       setSessionValid(true);
       setPasswordChangeRequired(newPasswordChangeRequired === true || decoded.passwordChangeRequired === true);
       setStatus('authenticated');
+      setLoggingOut(false);
     } catch (error) {
       invalidateSession();
     }
   };
 
   /**
-   * Destruye la sesión globalmente y fuerza una recarga total del árbol del cliente
-   * para evitar que Router Cache o estados oxidados sobrevivan en la UI.
+   * Cierra la sesión. SECURITY: copia el token y limpia token y rol en el mismo clic, antes de cualquier espera; después
+   * revoca la copia en el backend (best effort, timeout corto, sin leer el storage) y recarga en `/` falle o no la red.
+   * Sin token o con el token expirado no llama al backend. Mantiene la firma síncrona; `logoutInFlightRef` evita ejecuciones
+   * dobles (doble clic, Strict Mode) y silencia los 401 de otras peticiones mientras dura el cierre.
    */
   const logout = () => {
+    if (logoutInFlightRef.current) return;
+    logoutInFlightRef.current = true;
+    setLoggingOut(true);
+    const tokenToRevoke = usableStoredToken();
     invalidateSession();
-    window.location.replace('/');
+    void (async () => {
+      try {
+        if (tokenToRevoke) await authService.logout(tokenToRevoke);
+      } catch {
+        // Red, 401 o 500: la sesión local ya está cerrada.
+      } finally {
+        window.location.replace('/');
+        logoutInFlightRef.current = false;
+      }
+    })();
   };
 
   return (
-    <AuthContext.Provider value={{ token, role, status, sessionValid, passwordChangeRequired, login, logout, validateSession, isSessionPhysicallyValid }}>
+    <AuthContext.Provider value={{ token, role, status, sessionValid, passwordChangeRequired, loggingOut, login, logout, validateSession, isSessionPhysicallyValid }}>
       {children}
     </AuthContext.Provider>
   );

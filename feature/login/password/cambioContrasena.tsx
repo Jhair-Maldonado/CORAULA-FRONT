@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { isAxiosError } from 'axios';
@@ -8,7 +8,7 @@ import { LockKeyIcon, ViewIcon, ViewOffIcon, Logout01Icon } from 'hugeicons-reac
 import { AuthContext } from '@/contexts/AuthContext';
 import { GlobalLoader } from '@/components/GlobalLoader';
 import { authService } from '@/services/authService';
-import { portalPathForRole, postLoginPath } from '@/utils/authRoutes';
+import { STAFF_LOGIN_ROUTE, isStaffRole, portalPathForRole, postLoginPath } from '@/utils/authRoutes';
 
 export const PASSWORD_MIN_CHARS = 12;
 export const PASSWORD_MAX_BYTES = 72;
@@ -77,9 +77,18 @@ export default function CambioContrasena() {
   const status = authContext?.status;
   const required = authContext?.passwordChangeRequired === true;
 
+  const role = authContext?.role;
+  const loggingOut = authContext?.loggingOut === true;
+  const lastRoleRef = useRef(role);
   useEffect(() => {
-    if (status === 'unauthenticated') router.replace('/');
-  }, [status, router]);
+    if (role) lastRoleRef.current = role;
+  }, [role]);
+
+  // El personal vuelve al login institucional; el apoderado y el alumno, a la portada.
+  useEffect(() => {
+    // Con un cierre voluntario en curso, `logout()` ya navega a `/`: una segunda navegación lo pisaría.
+    if (status === 'unauthenticated' && !loggingOut) router.replace(isStaffRole(lastRoleRef.current) ? STAFF_LOGIN_ROUTE : '/');
+  }, [status, loggingOut, router]);
 
   if (!authContext || status !== 'authenticated') {
     return <GlobalLoader />;
@@ -250,6 +259,7 @@ export default function CambioContrasena() {
           <button
             type="button"
             onClick={() => authContext.logout()}
+            disabled={loggingOut}
             className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-muted hover:text-ink cursor-pointer"
           >
             <Logout01Icon size={14} />

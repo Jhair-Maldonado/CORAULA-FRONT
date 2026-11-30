@@ -82,6 +82,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={handleLogout}
+                disabled={authContext?.loggingOut}
                 className="ml-2 inline-flex items-center gap-1 font-bold text-red-600 hover:text-red-800 transition-colors cursor-pointer"
                 title="Cerrar sesión actual para ingresar con otro rol"
               >

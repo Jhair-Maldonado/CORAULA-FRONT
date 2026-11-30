@@ -4,6 +4,10 @@ import { API_BASE_URL, API_TIMEOUT } from '@/config/appConfig';
 export const PASSWORD_CHANGE_REQUIRED_EVENT = 'auth:password-change-required';
 
 export const LOGIN_URL = '/v1/auth/login';
+/** Cierre de sesión: su propio 401 no debe disparar la expulsión global (la sesión ya se está cerrando). */
+export const LOGOUT_URL = '/v1/auth/logout';
+/** Evento global que emite el 401 de una petición autenticada; `detail.code` es el código del backend, si lo hay. */
+export const UNAUTHORIZED_EVENT = 'auth:unauthorized';
 
 /**
  * Cliente HTTP estandarizado (Axios).
@@ -33,12 +37,16 @@ if (
 /**
  * Interceptor de Solicitudes (Request).
  * Adjunta el Bearer Token a todas las peticiones salientes si existe sesión.
+ * Solo la petición de logout puede llevar un Authorization explícito (el token copiado, con el storage ya vacío).
  * El login se envía sin Bearer: el backend valida cualquier token recibido, incluso uno vencido o revocado.
  */
 httpClient.interceptors.request.use((config) => {
   if (typeof window !== 'undefined' && config.url !== LOGIN_URL) {
     const token = localStorage.getItem('token');
-    if (token && config.headers) {
+    // SECURITY: el Authorization explícito se respeta ÚNICAMENTE en el logout. En cualquier otra petición el token sale siempre
+    // del storage, así que ningún código puede inyectar o suplantar credenciales por esta vía.
+    const explicitLogoutToken = config.url === LOGOUT_URL && !!config.headers?.Authorization;
+    if (token && config.headers && !explicitLogoutToken) {
       config.headers.Authorization = `Bearer ${token}`;
     }
   }
@@ -58,8 +66,10 @@ httpClient.interceptors.response.use(
         // Se omite la expulsión si el error proviene del propio intento de login (401 de credenciales erróneas),
         // asegurando que sólo se expulsa cuando falla un token válido previamente asignado.
         const hasAuthHeader = !!error.config?.headers?.Authorization;
-        if (hasAuthHeader) {
-          window.dispatchEvent(new CustomEvent('auth:unauthorized'));
+        if (hasAuthHeader && error.config?.url !== LOGOUT_URL) {
+          // SECURITY: solo viaja el `code`; el `message` del backend nunca llega a los oyentes.
+          const code = error.response?.data?.code;
+          window.dispatchEvent(new CustomEvent(UNAUTHORIZED_EVENT, { detail: { code: typeof code === 'string' ? code : undefined } }));
         }
       } else if (status === 403 && error.response?.data?.code === 'PASSWORD_CHANGE_REQUIRED') {
         // La sesión sigue vigente: solo se exige el cambio de contraseña antes de continuar.

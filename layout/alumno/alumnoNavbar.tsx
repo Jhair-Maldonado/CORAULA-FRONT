@@ -50,6 +50,7 @@ export const AlumnoNavbar: React.FC<AlumnoNavbarProps> = ({ className = '' }) =>
       {/* Botón Cerrar Sesión */}
       <button
         onClick={() => authContext?.logout()}
+        disabled={authContext?.loggingOut}
         className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-muted hover:text-accent hover:bg-accent-soft/50 border border-line hover:border-accent-soft transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent/20"
         title="Cerrar sesión del alumno"
         aria-label="Cerrar sesión"

@@ -10,8 +10,6 @@ export type EstadoPension = 'Al Día' | 'Pagado' | 'Pendiente' | 'Vencido';
 
 export type EstadoCuota = 'Pagado' | 'Pendiente' | 'Vencido';
 
-export type TipoComunicado = 'Urgente' | 'Académico' | 'Evento' | 'Administrativo';
-
 export type MetodoPago = 'Transferencia' | 'Yape' | 'Plin' | 'Tarjeta' | 'Ventanilla';
 
 export interface PadrePerfil {
@@ -160,29 +158,6 @@ export interface HorarioSemanaPadre {
   bloques: BloqueHorarioDia[];
 }
 
-export interface AdjuntoComunicado {
-  nombre: string;
-  tamanio: string;
-  url?: string;
-}
-
-export interface ComunicadoPadre {
-  id: string;
-  titulo: string;
-  resumen: string;
-  contenido: string;
-  tipo: TipoComunicado;
-  fecha: string;
-  emisor: string;
-  emisorCargo: string;
-  leido: boolean;
-  requiereFirma: boolean;
-  firmado?: boolean;
-  firmaFecha?: string;
-  firmaNombre?: string;
-  adjuntos?: AdjuntoComunicado[];
-}
-
 export interface CuotaPension {
   id: string;
   hijoId: string;
@@ -219,7 +194,6 @@ export interface ResumenDashboardPadre {
     nota: number;
     fecha: string;
   }[];
-  comunicadosUrgentes: ComunicadoPadre[];
   estadoPension: {
     alDia: boolean;
     proximaCuota: string;

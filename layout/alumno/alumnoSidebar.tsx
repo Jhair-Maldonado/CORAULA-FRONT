@@ -12,7 +12,6 @@ import {
   FolderPlus,
   MessageSquare,
   LogOut,
-  Bell,
   KeyRound
 } from 'lucide-react';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -112,14 +111,11 @@ export const AlumnoSidebar: React.FC = () => {
         </div>
       </aside>
 
-      {/* Mobile Navbar Placeholder (Minimalist) */}
+      {/* Mobile Navbar Placeholder (Minimalist). La campana de notificaciones está en AlumnoNavbar, visible en todos los anchos. */}
       <div className="md:hidden flex items-center justify-between h-14 bg-white border-b border-line px-4 shrink-0">
          <div className="w-8 h-8 rounded-xl bg-accent flex items-center justify-center text-white font-black text-sm">
             C
          </div>
-         <button className="p-2 text-muted">
-           <Bell size={20} />
-         </button>
       </div>
     </>
   );

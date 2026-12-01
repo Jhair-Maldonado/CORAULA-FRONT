@@ -13,6 +13,7 @@ Fuente de los roles: `docs/permisos/matriz.yaml` del backend. El frontend guarda
 - `useCan(action)` (`src/hooks/useCan.ts`): hook para las vistas. Llámalo antes de cualquier `return` temprano.
 - `FORBIDDEN_ACTION_MESSAGE` e `isForbidden(error)`: texto uniforme para el 403 de una escritura («No tienes permiso para esta acción.»). Los 403 de lectura conservan su mensaje propio.
 - `src/utils/authRoutes.ts`: helpers de rol para login y guards (`isStaffRole`, `isPortalUserRole`, `portalPathForRole`); no deciden permisos de acciones.
+- `notifications.inbox` (FRONT #185): bandeja propia de notificaciones (`GET /api/v1/me/notifications` y `PATCH .../{id}/read`) para los cinco roles; `NotificationBell` solo se muestra y consulta si la sesión puede ejecutarla.
 
 ## Cómo añadir una acción
 1. Verifica el endpoint y sus roles en la matriz del backend (`docs/permisos/matriz.yaml`).

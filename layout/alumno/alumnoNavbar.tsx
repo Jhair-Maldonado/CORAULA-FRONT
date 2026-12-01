@@ -4,6 +4,7 @@
 import React, { useContext } from 'react';
 import Link from 'next/link';
 import { KeyRound, LogOut } from 'lucide-react';
+import { NotificationBell } from '@/components/notifications';
 import { AuthContext } from '@/contexts/AuthContext';
 import { useStudentProfile } from '@/components/alumno/StudentProfileContext';
 import { CHANGE_PASSWORD_ROUTE } from '@/utils/authRoutes';
@@ -36,6 +37,10 @@ export const AlumnoNavbar: React.FC<AlumnoNavbarProps> = ({ className = '' }) =>
           </span>
         </div>
       </div>
+
+      <NotificationBell
+        triggerClassName="relative p-2 rounded-lg text-muted hover:text-ink hover:bg-slate-50 border border-line transition-all cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent/20"
+      />
 
       <Link
         href={CHANGE_PASSWORD_ROUTE}

@@ -9,6 +9,7 @@ import {
   CheckmarkBadge01Icon,
   Menu01Icon
 } from 'hugeicons-react';
+import { NotificationBell } from '@/components/notifications';
 import { formatGradoSeccion } from '@/components/padres/hijoFormat';
 
 // Títulos según las rutas reales de src/app/padre/*.
@@ -19,7 +20,7 @@ const TITULOS_RUTA: readonly [string, string][] = [
   ['/padre/incidencias', 'Incidencias'],
   ['/padre/justificacion', 'Control de Asistencia (Justificación)'],
   ['/padre/mensajeria', 'Mensajería'],
-  ['/padre/avisos', 'Centro de Comunicados'],
+  ['/padre/avisos', 'Notificaciones'],
 ];
 
 export function padreTituloDeRuta(path: string | null): string {
@@ -64,10 +65,10 @@ export const PadreNavbar: React.FC = () => {
         {/* Lado Derecho: Acciones y Selector de Hijo */}
         <div className="flex items-center gap-4">
           
-          {/* Sin indicador de no leídos: no existe un conteo real hasta el módulo de notificaciones (#58). */}
-          <button type="button" aria-label="Notificaciones" className="relative w-9 h-9 rounded-full flex items-center justify-center text-[#6B7280] hover:bg-slate-100 hover:text-[#111827] transition-colors">
-            <Notification01Icon size={18} aria-hidden="true" />
-          </button>
+          <NotificationBell
+            triggerClassName="relative w-9 h-9 rounded-full flex items-center justify-center text-[#6B7280] hover:bg-slate-100 hover:text-[#111827] transition-colors"
+            icon={<Notification01Icon size={18} aria-hidden="true" />}
+          />
 
           <div className="w-px h-6 bg-[#E5E7EB]"></div>
 

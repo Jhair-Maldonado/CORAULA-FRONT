@@ -5,7 +5,6 @@ import {
   CursoCalificacion,
   RegistroAsistenciaDia,
   HorarioSemanaPadre,
-  ComunicadoPadre,
   CuotaPension,
   ResumenDashboardPadre,
   AlertaAsistencia,
@@ -22,7 +21,6 @@ import {
   MOCK_ALERTAS_ASISTENCIA,
   MOCK_INCIDENCIAS_ASISTENCIA,
   MOCK_HORARIO_SOFIA,
-  MOCK_COMUNICADOS,
   MOCK_PAGOS,
   MOCK_CHAT_CONTACTOS_PADRE,
   getMockResumenDashboard
@@ -273,62 +271,6 @@ export async function getHorario(hijoId: string): Promise<HorarioSemanaPadre[]> 
   }
   // TODO(backend): Confirmar endpoint GET /horarios/estudiante/:id
   return fetchWithAuth<HorarioSemanaPadre[]>(`/horarios/estudiante/${hijoId}`);
-}
-
-// ==========================================
-// 6. COMUNICADOS Y CIRCULARES
-// ==========================================
-
-/**
- * Obtiene los comunicados escolares dirigidos al padre
- */
-export async function getComunicados(hijoId?: string): Promise<ComunicadoPadre[]> {
-  if (USE_MOCKS) {
-    await mockDelay(300);
-    return [...MOCK_COMUNICADOS];
-  }
-  // TODO(backend): Confirmar endpoint GET /comunicados?para=padres&hijoId=:id
-  const query = new URLSearchParams();
-  if (hijoId) query.set('hijoId', hijoId);
-  return fetchWithAuth<ComunicadoPadre[]>(`/comunicados?${query.toString()}`);
-}
-
-/**
- * Marca un comunicado como leído
- */
-export async function marcarComunicadoLeido(comunicadoId: string): Promise<boolean> {
-  if (USE_MOCKS) {
-    await mockDelay(150);
-    const comm = MOCK_COMUNICADOS.find(c => c.id === comunicadoId);
-    if (comm) comm.leido = true;
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint PATCH /comunicados/:id/lectura
-  await fetchWithAuth(`/comunicados/${comunicadoId}/lectura`, { method: 'PATCH' });
-  return true;
-}
-
-/**
- * Firma digitalmente una circular o autorización escolar
- */
-export async function firmarComunicado(comunicadoId: string, nombreFirma: string): Promise<boolean> {
-  if (USE_MOCKS) {
-    await mockDelay(350);
-    const comm = MOCK_COMUNICADOS.find(c => c.id === comunicadoId);
-    if (comm) {
-      comm.firmado = true;
-      comm.firmaNombre = nombreFirma;
-      comm.firmaFecha = new Date().toISOString().replace('T', ' ').slice(0, 16);
-      comm.leido = true;
-    }
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint POST /comunicados/:id/firmar con payload { firmaNombre, timestamp }
-  await fetchWithAuth(`/comunicados/${comunicadoId}/firmar`, {
-    method: 'POST',
-    body: JSON.stringify({ nombreFirma }),
-  });
-  return true;
 }
 
 // ==========================================

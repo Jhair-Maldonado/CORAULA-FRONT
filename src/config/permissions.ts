@@ -11,6 +11,9 @@ import type { BackendRole } from '@/types';
 
 const A = 'ADMINISTRADOR';
 const D = 'DIRECTIVO';
+const DO = 'DOCENTE';
+const AP = 'APODERADO';
+const ES = 'ESTUDIANTE';
 
 /**
  * Acciones de la UI y los roles que pueden ejecutarlas.
@@ -56,6 +59,8 @@ export const ACTION_ROLES = {
   'activityGrade.history.read': [A],
   'student.import.preview': [A, D],
   'student.import.confirm': [A],
+  /** Bandeja de notificaciones propia (FRONT #185): la campana y la vista de notificaciones, para los cinco roles. */
+  'notifications.inbox': [A, D, DO, AP, ES],
 } as const satisfies Record<string, readonly BackendRole[]>;
 
 /** Nombre de una acción del catálogo. */
@@ -121,6 +126,10 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'activityGrade.history.read': [ep('GET', '/activity-grades/{gradeId}/history')],
   'student.import.preview': [ep('POST', '/students/import/preview')],
   'student.import.confirm': [ep('POST', '/students/import/confirm')],
+  'notifications.inbox': [
+    { metodo: 'GET', ruta: '/api/v1/me/notifications' },
+    { metodo: 'PATCH', ruta: '/api/v1/me/notifications/{id}/read' },
+  ],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */

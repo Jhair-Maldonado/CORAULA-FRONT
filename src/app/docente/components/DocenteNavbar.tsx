@@ -4,6 +4,7 @@
 import React from 'react';
 import { usePathname } from 'next/navigation';
 import { Bell, Menu } from 'lucide-react';
+import { NotificationBell } from '@/components/notifications';
 import { useDocenteSession } from './DocenteSessionContext';
 
 interface DocenteNavbarProps {
@@ -65,14 +66,10 @@ export const DocenteNavbar: React.FC<DocenteNavbarProps> = ({ onMobileToggle }) 
           <span>📅 Lunes, 23 de agosto de 2026</span>
         </div>
 
-        <button
-          type="button"
-          className="relative p-2 text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6] rounded-lg transition-colors cursor-pointer"
-          title="Notificaciones"
-        >
-          <Bell size={18} />
-          <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-[#BE123C] rounded-full ring-2 ring-white" />
-        </button>
+        <NotificationBell
+          triggerClassName="relative p-2 text-[#64748B] hover:text-[#111827] hover:bg-[#F3F4F6] rounded-lg transition-colors cursor-pointer"
+          icon={<Bell size={18} aria-hidden="true" />}
+        />
       </div>
     </header>
   );

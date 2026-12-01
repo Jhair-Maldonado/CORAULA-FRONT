@@ -5,7 +5,6 @@ import {
   CursoCalificacion,
   RegistroAsistenciaDia,
   HorarioSemanaPadre,
-  ComunicadoPadre,
   CuotaPension,
   ResumenDashboardPadre,
   AlertaAsistencia,
@@ -348,81 +347,6 @@ export const MOCK_HORARIO_SOFIA: HorarioSemanaPadre[] = [
   }
 ];
 
-export const MOCK_COMUNICADOS: ComunicadoPadre[] = [
-  {
-    id: 'com-001',
-    titulo: 'Convocatoria a Primera Escuela para Padres del Año Académico 2026',
-    resumen: 'Taller obligatorio sobre convivencia escolar positiva y uso responsable de tecnologías en casa.',
-    contenido: `Estimados Padres y Apoderados de la Familia CORAULA:
-
-Nos es grato saludarlos cordialmente y convocarlos a la I Escuela para Padres 2026, titulada: "Creciendo Juntos en la Era Digital: Estrategias de Acompañamiento y Salud Mental para Niños y Jóvenes".
-
-Fecha: Jueves 30 de Abril de 2026
-Hora: 18:30 hrs. (Ingreso puntual por la puerta principal)
-Lugar: Auditorio Principal "San Juan Bosco"
-
-La asistencia de al menos un apoderado es de carácter fundamental para el fortalecimiento del triángulo educativo (Colegio - Alumno - Familia).
-
-Agradecemos de antemano su compromiso y puntualidad.
-
-Atentamente,
-Departamento de Psicología y Dirección General`,
-    tipo: 'Urgente',
-    fecha: '2026-04-12',
-    emisor: 'Dirección General de Estudios',
-    emisorCargo: 'Dra. Patricia Valenzuela',
-    leido: false,
-    requiereFirma: true,
-    firmado: false,
-    adjuntos: [
-      { nombre: 'guia_taller_escuela_padres.pdf', tamanio: '1.4 MB' },
-      { nombre: 'programa_de_actividades.pdf', tamanio: '820 KB' }
-    ]
-  },
-  {
-    id: 'com-002',
-    titulo: 'Salida Pedagógica al Museo de Historia Natural y Planetario',
-    resumen: 'Autorización y detalles de la visita cultural programada para 4° Grado de Primaria.',
-    contenido: `Estimados Padres de Familia de 4° Grado de Primaria:
-
-Como parte de los proyectos de indagación científica del curso de Ciencia y Tecnología, se ha programado una visita guiada al Museo de Historia Natural y Planetario.
-
-- Fecha: Viernes 24 de Abril de 2026
-- Salida del Colegio: 08:30 hrs en buses institucionales monitoreados por GPS.
-- Retorno al Colegio: 14:00 hrs.
-- Indumentaria: Buzo deportivo oficial del colegio, gorro institucional y refrigerio ligero en lonchera.
-
-Por favor completar la autorización digital correspondiente para habilitar la participación del estudiante.`,
-    tipo: 'Evento',
-    fecha: '2026-04-10',
-    emisor: 'Coordinación de Primaria',
-    emisorCargo: 'Lic. Carmen Morales Vega',
-    leido: true,
-    requiereFirma: true,
-    firmado: true,
-    firmaFecha: '2026-04-11 10:20',
-    firmaNombre: 'Roberto Carlos Fernández Silva (DNI 08765432)',
-    adjuntos: [
-      { nombre: 'itinerario_museo_2026.pdf', tamanio: '950 KB' }
-    ]
-  },
-  {
-    id: 'com-003',
-    titulo: 'Calendario de Exámenes Parciales del I Bimestre',
-    resumen: 'Rol oficial de evaluaciones escritas y orales para todos los niveles.',
-    contenido: `Compartimos el cronograma oficial de exámenes bimestrales correspondientes al Primer Periodo Académico. Rogamos revisar los horarios y apoyar el repaso programado en los hogares.`,
-    tipo: 'Académico',
-    fecha: '2026-04-05',
-    emisor: 'Secretaría Académica',
-    emisorCargo: 'Lic. Andrés Salgado',
-    leido: true,
-    requiereFirma: false,
-    adjuntos: [
-      { nombre: 'rol_examenes_bimestre_1.pdf', tamanio: '2.1 MB' }
-    ]
-  }
-];
-
 export const MOCK_PAGOS: CuotaPension[] = [
   {
     id: 'pago-001',
@@ -590,7 +514,6 @@ export const getMockResumenDashboard = (hijoId?: string): ResumenDashboardPadre 
           { curso: 'Física', evaluacion: 'Laboratorio de MRUV', nota: 18, fecha: '2026-03-24' },
           { curso: 'Álgebra', evaluacion: 'Examen Bimestral I', nota: 17, fecha: '2026-04-03' }
         ],
-    comunicadosUrgentes: MOCK_COMUNICADOS.filter(c => c.tipo === 'Urgente' || !c.leido),
     estadoPension: {
       alDia: isSofia ? true : false,
       proximaCuota: isSofia ? 'Cuota 2 - Abril 2026' : 'Cuota 2 - Abril 2026',

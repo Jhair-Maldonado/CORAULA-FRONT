@@ -3,6 +3,7 @@
 import React, { useState, useContext } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { NotificationBell } from '@/components/notifications';
 import { AuthContext } from '@/contexts/AuthContext';
 import { canWithSession, type Action } from '@/config/permissions';
 import {
@@ -26,7 +27,8 @@ import {
   Logout01Icon,
   FingerPrintIcon,
   SquareLockPasswordIcon,
-  UserMultiple02Icon
+  UserMultiple02Icon,
+  Notification01Icon
 } from 'hugeicons-react';
 import { CHANGE_PASSWORD_ROUTE } from '@/utils/authRoutes';
 
@@ -259,6 +261,11 @@ export const AdminSidebar = () => {
             </div>
 
             <div className="flex items-center gap-1 shrink-0">
+              <NotificationBell
+                placement="beside"
+                triggerClassName="relative p-1.5 rounded-lg text-muted hover:text-ink hover:bg-neutral transition-colors shrink-0 cursor-pointer"
+                icon={<Notification01Icon size={16} aria-hidden="true" />}
+              />
               <Link
                 href={CHANGE_PASSWORD_ROUTE}
                 className="p-1.5 rounded-lg text-muted hover:text-ink hover:bg-neutral transition-colors shrink-0"
@@ -279,6 +286,11 @@ export const AdminSidebar = () => {
           </div>
         ) : (
           <div className="relative group flex flex-col items-center gap-2">
+            <NotificationBell
+              placement="beside"
+              triggerClassName="relative w-8 h-8 rounded-xl bg-white border border-line text-muted flex items-center justify-center hover:text-ink hover:bg-neutral transition-colors cursor-pointer"
+              icon={<Notification01Icon size={16} aria-hidden="true" />}
+            />
             <Link
               href={CHANGE_PASSWORD_ROUTE}
               title="Cambiar contraseña"

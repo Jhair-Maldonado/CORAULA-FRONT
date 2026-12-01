@@ -60,13 +60,13 @@ async function render(node: React.ReactNode, pathname = '/padre'): Promise<React
   return r;
 }
 
-test('registro: hijos, asistencia, libreta, incidencias y justificaciones están conectados en el frontend', () => {
-  assert.deepEqual([...GUARDIAN_MODULOS_CON_BACKEND].sort(), ['asistencia', 'hijos', 'incidencias', 'justificaciones', 'libreta']);
+test('registro: hijos, asistencia, libreta, incidencias, justificaciones y notificaciones están conectados en el frontend', () => {
+  assert.deepEqual([...GUARDIAN_MODULOS_CON_BACKEND].sort(), ['asistencia', 'hijos', 'incidencias', 'justificaciones', 'libreta', 'notificaciones']);
   assert.equal(guardianModuloUsaBackend('justificaciones'), true);
   assert.equal(guardianModuloUsaBackend('hijos'), true);
   assert.equal(guardianModuloUsaBackend('incidencias'), true);
   assert.equal(guardianModuloUsaBackend('libreta'), true);
-  assert.equal(guardianModuloUsaBackend('notificaciones'), false);
+  assert.equal(guardianModuloUsaBackend('notificaciones'), true);
 });
 
 test('MOCK: los módulos registrados usan sus servicios reales (los responde el adaptador simulado)', () => {
@@ -75,28 +75,29 @@ test('MOCK: los módulos registrados usan sus servicios reales (los responde el 
   try {
     assert.equal(guardianModuloUsaBackend('hijos'), true);
     assert.equal(guardianModuloUsaBackend('libreta'), true);
-    assert.equal(guardianModuloUsaBackend('notificaciones'), false);
+    assert.equal(guardianModuloUsaBackend('notificaciones'), true);
   } finally {
     process.env.NEXT_PUBLIC_USE_MOCKS = original;
   }
 });
 
 test('aviso por ruta: oculto solo en módulos registrados', () => {
-  for (const ruta of ['/padre/hijos', '/padre/asistencia', '/padre/libreta', '/padre/incidencias', '/padre/justificacion', '/padre/hijos/57']) {
+  for (const ruta of ['/padre/hijos', '/padre/asistencia', '/padre/libreta', '/padre/incidencias', '/padre/justificacion', '/padre/avisos', '/padre/hijos/57']) {
     assert.equal(rutaPadreMuestraAvisoSimulado(ruta), false, ruta);
   }
-  for (const ruta of ['/padre', '/padre/avisos', '/padre/mensajeria', '/padre/hijosx', null]) {
+  for (const ruta of ['/padre', '/padre/mensajeria', '/padre/hijosx', null]) {
     assert.equal(rutaPadreMuestraAvisoSimulado(ruta), true, String(ruta));
   }
 });
 
-test('aviso por ruta: al registrar un módulo se oculta en su ruta', () => {
-  const conAvisos = new Set([...GUARDIAN_MODULOS_CON_BACKEND, 'notificaciones' as const]);
-  assert.equal(rutaPadreMuestraAvisoSimulado('/padre/avisos', conAvisos), false);
+test('aviso por ruta: un módulo fuera del registro conserva el aviso en su ruta', () => {
+  const sinAvisos = new Set([...GUARDIAN_MODULOS_CON_BACKEND].filter(m => m !== 'notificaciones'));
+  assert.equal(rutaPadreMuestraAvisoSimulado('/padre/avisos', sinAvisos), true);
+  assert.equal(rutaPadreMuestraAvisoSimulado('/padre/avisos'), false);
 });
 
 test('PadreSimulationNotice usa el registro por ruta', async () => {
-  for (const [ruta, visible] of [['/padre/hijos', false], ['/padre/asistencia', false], ['/padre/libreta', false], ['/padre/avisos', true]] as const) {
+  for (const [ruta, visible] of [['/padre/hijos', false], ['/padre/asistencia', false], ['/padre/libreta', false], ['/padre/avisos', false], ['/padre/mensajeria', true]] as const) {
     const r = await render(<PadreSimulationNotice />, ruta);
     assert.equal(r.root.findAll(n => n.props.role === 'status').length > 0, visible, ruta);
     act(() => r.unmount());
@@ -112,7 +113,7 @@ test('rutas del registro, del menú y de los accesos de la tarjeta existen en sr
 });
 
 test('un módulo sin registrar muestra el estado pendiente sin datos y con aviso', async () => {
-  const r = await render(<><PadreSimulationNotice /><ModuloPendiente titulo="Comunicados" descripcion="Avisos del colegio." /></>, '/padre/avisos');
+  const r = await render(<><PadreSimulationNotice /><ModuloPendiente titulo="Mensajería" descripcion="Chat con el colegio." /></>, '/padre/mensajeria');
   const out = text(r.root);
   assert.ok(out.includes('Módulo en construcción'), out);
   assert.ok(out.includes('no hay información para mostrar'), out);
@@ -122,7 +123,7 @@ test('un módulo sin registrar muestra el estado pendiente sin datos y con aviso
 test('títulos del navbar según las rutas reales', () => {
   for (const item of MENU_ITEMS) assert.notEqual(padreTituloDeRuta(item.path), 'Portal de Padres', item.path);
   assert.equal(padreTituloDeRuta('/padre'), 'Panel General');
-  assert.equal(padreTituloDeRuta('/padre/avisos'), 'Centro de Comunicados');
+  assert.equal(padreTituloDeRuta('/padre/avisos'), 'Notificaciones');
   assert.equal(padreTituloDeRuta('/padre/mensajeria'), 'Mensajería');
   assert.equal(padreTituloDeRuta('/padre/libreta'), 'Libreta de Calificaciones');
   assert.equal(padreTituloDeRuta('/padre/incidencias'), 'Incidencias');

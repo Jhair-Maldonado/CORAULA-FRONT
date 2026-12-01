@@ -73,7 +73,8 @@ test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on
     assert.match(text(r.root), /Contenido/);
     // The only request is the real student profile (GET /v1/student/me); it fails here, so the header says «Sin dato».
     // The demo-data routes of src/lib/api.ts are never called.
-    assert.deepEqual(requests, ['axios /v1/student/me']);
+    // La campana del navbar consulta el contador de notificaciones (ruta real, FRONT #185).
+    assert.deepEqual(requests.filter(r => !r.endsWith('/v1/me/notifications')), ['axios /v1/student/me']);
     assert.match(text(r.root), /Sin dato/);
     assert.doesNotMatch(text(r.root), /Ana Torres/);
   } finally {

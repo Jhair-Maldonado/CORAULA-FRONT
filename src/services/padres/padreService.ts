@@ -7,7 +7,6 @@ import {
   CursoCalificacion,
   RegistroAsistenciaDia,
   HorarioSemanaPadre,
-  ComunicadoPadre,
   CuotaPension,
   ResumenDashboardPadre,
   AlertaAsistencia,
@@ -23,7 +22,6 @@ import {
   MOCK_ALERTAS_ASISTENCIA,
   MOCK_INCIDENCIAS_ASISTENCIA,
   MOCK_HORARIO_SOFIA,
-  MOCK_COMUNICADOS,
   MOCK_PAGOS,
   MOCK_CHAT_CONTACTOS_PADRE,
   getMockResumenDashboard
@@ -134,30 +132,6 @@ export async function resolverAlerta(alertaId: string): Promise<boolean> {
 export async function getHorario(hijoId: string): Promise<HorarioSemanaPadre[]> {
   await mockDelay(250);
   return [...MOCK_HORARIO_SOFIA];
-}
-
-export async function getComunicados(hijoId?: string): Promise<ComunicadoPadre[]> {
-  await mockDelay(300);
-  return [...MOCK_COMUNICADOS];
-}
-
-export async function marcarComunicadoLeido(comunicadoId: string): Promise<boolean> {
-  await mockDelay(150);
-  const comm = MOCK_COMUNICADOS.find(c => c.id === comunicadoId);
-  if (comm) comm.leido = true;
-  return true;
-}
-
-export async function firmarComunicado(comunicadoId: string, nombreFirma: string): Promise<boolean> {
-  await mockDelay(350);
-  const comm = MOCK_COMUNICADOS.find(c => c.id === comunicadoId);
-  if (comm) {
-    comm.firmado = true;
-    comm.firmaNombre = nombreFirma;
-    comm.firmaFecha = new Date().toISOString().replace('T', ' ').slice(0, 16);
-    comm.leido = true;
-  }
-  return true;
 }
 
 export async function getPagos(hijoId?: string): Promise<CuotaPension[]> {

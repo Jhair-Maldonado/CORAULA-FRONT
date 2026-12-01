@@ -138,7 +138,9 @@ test('ESTUDIANTE ve el contenido y el nombre y la sección salen de GET /v1/stud
     assert.match(run.text, /Módulo en construcción.*de demostración/);
     assert.ok(!run.text.includes('Ana Torres'));
     assert.deepEqual(run.navigations, []);
-    assert.deepEqual(run.requests, ['GET /v1/student/me']);
+    // La campana del navbar consulta su contador una vez; el resto del portal solo lee el perfil.
+    assert.deepEqual(run.requests.filter(r => !r.endsWith('/v1/me/notifications')), ['GET /v1/student/me']);
+    assert.equal(run.requests.filter(r => r.endsWith('/v1/me/notifications')).length, 1);
   });
 });
 

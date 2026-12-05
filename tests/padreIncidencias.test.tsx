@@ -29,6 +29,7 @@ const THREE = () => ({ status: 200, data: pageOf([
   incident(3, { severity: 'GRAVE', occurredAt: '2026-10-07T03:30:00Z', courseName: 'Matemática', description: 'Pelea en el recreo.' }),
   incident(2, { severity: 'MODERADA' }), incident(1),
 ]) });
+const DESDE = (() => { const d = new Date(`${limaDay()}T12:00:00Z`); d.setUTCDate(d.getUTCDate() - 60); return d.toISOString().slice(0, 10); })();
 function text(n: ReactTestInstance): string { return n.children.map(c => (typeof c === 'string' ? c : text(c))).join(''); }
 
 type Call = { url: string; params?: Record<string, unknown> };
@@ -155,8 +156,8 @@ test('filtro de gravedad por botones sin nueva petición; «Limpiar filtros» vu
   // El enlace compartido conserva los filtros.
   await view(THREE, async h => {
     assert.equal(h.cards().length, 1);
-    assert.equal(h.incidentCalls()[0].params?.from, '2026-09-01'); assert.equal(h.incidentCalls()[0].params?.to, limaDay());
-  }, [ANA, LUIS], '?gravedad=GRAVE&desde=2026-09-01');
+    assert.equal(h.incidentCalls()[0].params?.from, DESDE); assert.equal(h.incidentCalls()[0].params?.to, limaDay());
+  }, [ANA, LUIS], `?gravedad=GRAVE&desde=${DESDE}`);
 });
 
 test('sin coincidencias con la gravedad elegida muestra un mensaje y no tarjetas', async () => {
@@ -201,8 +202,8 @@ test('al cambiar de hijo vuelve a consultar su propia lista', async () => {
     const last = h.incidentCalls().at(-1)!;
     assert.equal(last.url, '/v1/guardian/students/58/incidents'); assert.equal(last.params?.page, 0);
     assert.match(h.text(), /Luis Arias Prueba/);
-    await h.change('Desde', '2026-09-01');
-    assert.equal(h.incidentCalls().at(-1)?.params?.from, '2026-09-01');
+    await h.change('Desde', DESDE);
+    assert.equal(h.incidentCalls().at(-1)?.params?.from, DESDE);
   });
 });
 

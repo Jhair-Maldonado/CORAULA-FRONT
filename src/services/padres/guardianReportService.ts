@@ -66,7 +66,7 @@ export function sortPublishedBimesters(list: GuardianPublishedBimester[]): Guard
 }
 
 /** Con responseType blob, el cuerpo de error llega como Blob: se convierte a objeto para leer su code. */
-async function withJsonErrorBody(error: unknown): Promise<unknown> {
+export async function withJsonErrorBody(error: unknown): Promise<unknown> {
   if (!isAxiosError(error) || !error.response || !(error.response.data instanceof Blob)) return error;
   let data: unknown = null;
   try { data = JSON.parse(await error.response.data.text()); } catch { data = null; }

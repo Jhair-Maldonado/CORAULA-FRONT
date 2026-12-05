@@ -6,11 +6,20 @@ import type { SectionResponse } from '@/types/sectionApi';
 import type { CourseResponse } from '@/types/courseApi';
 import type { GuardianSummaryResponse, StudentDetailResponse } from '@/types/studentApi';
 import type { TeacherResponse } from '@/types/teacherApi';
+import type { SchoolDay } from '@/types/scheduleApi';
 import type { IncidenciaResponse } from '@/types/incidenciasApi';
 import type { TeacherAttendanceStatus } from '@/types/teacherAttendanceApi';
 import type { AttendanceJustification } from '@/types/guardianJustificationsApi';
+import type { AcademicActivity, ActivityGrade } from '@/types/teacherActivitiesApi';
+import type { ActivityGradeHistoryEntry } from '@/types/managementActivitiesApi';
+import type { ClassMaterial } from '@/types/teacherMaterialsApi';
+import type { StaffAccountSummary } from '@/types/staffAccountApi';
+import type { AuditDetailResponse } from '@/types/auditApi';
+import type { SecurityAlertResponse } from '@/types/securityAlertsApi';
+import { seedNotifications, type MockNotifications } from './notifications';
 
-export interface MockTeacher extends TeacherResponse { personId: number; email: string | null }
+/** `accountActive`: estado de la cuenta de acceso, independiente de `active` (el docente). */
+export interface MockTeacher extends TeacherResponse { personId: number; email: string | null; accountActive: boolean }
 
 export interface MockSectionCourse {
   id: number;
@@ -22,6 +31,34 @@ export interface MockSectionCourse {
   startTime: string;
   endTime: string;
   classroom: string | null;
+}
+
+export const SCHOOL_DAYS: readonly SchoolDay[] = ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES'];
+
+/** Bloque del horario semanal de un curso de sección (GET /sections/{id}/schedule y POST/PATCH/DELETE /schedules). */
+export interface MockScheduleBlock {
+  id: number;
+  sectionCourseId: number;
+  day: SchoolDay;
+  startTime: string;
+  endTime: string;
+  classroom: string | null;
+  active: boolean;
+}
+
+/** Alta de criterio ya procesada bajo una `Idempotency-Key`: la huella del cuerpo y el criterio creado. */
+export interface MockCriterionKey { fingerprint: string; criterionId: number; courseId: number; periodId: number }
+
+/** Criterio de evaluación de un curso y periodo (EvaluationCriterion). Los lectores de gestión, docente y apoderado lo leen del store. */
+export interface MockCriterion {
+  id: number;
+  courseId: number;
+  academicPeriodId: number;
+  name: string;
+  description: string | null;
+  order: number;
+  type: 'MANUAL' | 'PARTICIPACION_ACADEMICA';
+  active: boolean;
 }
 
 export interface MockCriterionGrade {
@@ -36,7 +73,8 @@ export interface MockCriterionGrade {
   updatedAt: string | null;
 }
 
-export interface MockPublication { bimesterId: number; publishedAt: string; revision: number }
+/** Publicación de libretas. `enrollmentIds` es la foto de matrículas al publicar: quien se matricula después no tiene libreta de ese bimestre. */
+export interface MockPublication { bimesterId: number; publishedAt: string; revision: number; enrollmentIds: number[] }
 
 export interface MockStore {
   nextId(): number;
@@ -47,6 +85,10 @@ export interface MockStore {
   courses: CourseResponse[];
   teachers: MockTeacher[];
   sectionCourses: MockSectionCourse[];
+  /** Bloques del horario: se siembran desde los cursos y las escrituras de /schedules los modifican (ver scheduleBlocks). */
+  scheduleBlocks: MockScheduleBlock[];
+  /** Criterios de evaluación: se siembran con `criteriaFor` y las escrituras de /evaluation-criteria los modifican. */
+  criteria: MockCriterion[];
   students: StudentDetailResponse[];
   /** Hijos vinculados a padre@demo.local. */
   guardianStudentIds: number[];
@@ -56,6 +98,20 @@ export interface MockStore {
   incidents: IncidenciaResponse[];
   publications: MockPublication[];
   justifications: AttendanceJustification[];
+  /** Actividades académicas por curso y bimestre (portal docente y lectura de gestión). */
+  activities: AcademicActivity[];
+  activityGrades: ActivityGrade[];
+  activityGradeHistory: ActivityGradeHistoryEntry[];
+  materials: ClassMaterial[];
+  /** Cuentas de Secretaría (DIRECTIVO). */
+  staff: StaffAccountSummary[];
+  audit: AuditDetailResponse[];
+  /** Alertas de seguridad: la revisión (POST /security-alerts/{id}/review) las modifica en memoria. */
+  securityAlerts: SecurityAlertResponse[];
+  /** Bandeja de notificaciones de cada rol; PATCH .../read las modifica en memoria. */
+  notifications: MockNotifications;
+  /** Claves de idempotencia del alta de criterios: `${usuario}|${clave}` → resultado del primer intento (curso, periodo y huella). */
+  criterionKeys: Map<string, MockCriterionKey>;
 }
 
 export const LIMA_OFFSET = '-05:00';
@@ -79,12 +135,18 @@ export function dayIndex(day: string): number {
   return Math.round((Date.parse(`${day}T00:00:00Z`) - Date.parse('2026-01-01T00:00:00Z')) / DAY_MS);
 }
 
-/** Criterios MANUAL de cada curso: dos por curso, con ids derivados del curso. */
+/** Regla de siembra: dos criterios MANUAL por curso, con ids derivados del curso. Después de sembrar, se leen del store. */
 export function criteriaFor(courseId: number): { id: number; name: string; order: number }[] {
   return [
     { id: courseId * 10 + 1, name: 'Desempeño en clase', order: 1 },
     { id: courseId * 10 + 2, name: 'Evaluación escrita', order: 2 },
   ];
+}
+
+/** Criterios MANUAL activos del curso en el periodo, por orden: son las columnas de la planilla y de los resultados. */
+export function activeManualCriteria(store: MockStore, courseId: number, academicPeriodId: number): MockCriterion[] {
+  return store.criteria.filter(c => c.courseId === courseId && c.academicPeriodId === academicPeriodId && c.type === 'MANUAL' && c.active)
+    .sort((a, b) => a.order - b.order);
 }
 
 export const studentFullName = (s: Pick<StudentDetailResponse, 'firstNames' | 'paternalLastName' | 'maternalLastName'>) =>
@@ -106,16 +168,16 @@ const SECTIONS: SectionResponse[] = [
 ];
 
 const COURSES: CourseResponse[] = [
-  { id: 101, code: 'MAT-P5', name: 'Matemática', level: 'PRIMARY', area: 'Matemática', weeklyHours: 6, description: null, active: true },
+  { id: 101, code: 'MAT-P5', name: 'Matemática', level: 'PRIMARY', area: 'Matemática', weeklyHours: 6, description: 'Desarrolla el razonamiento lógico con números, geometría y resolución de problemas cotidianos.', active: true },
   { id: 102, code: 'COM-P5', name: 'Comunicación', level: 'PRIMARY', area: 'Comunicación', weeklyHours: 5, description: null, active: true },
-  { id: 103, code: 'CYT-P5', name: 'Ciencia y Tecnología', level: 'PRIMARY', area: 'Ciencia y Tecnología', weeklyHours: 4, description: null, active: true },
+  { id: 103, code: 'CYT-P5', name: 'Ciencia y Tecnología', level: 'PRIMARY', area: 'Ciencia y Tecnología', weeklyHours: 4, description: 'Explora fenómenos naturales mediante la observación, la indagación y experimentos sencillos.', active: true },
   { id: 104, code: 'MAT-S1', name: 'Matemática', level: 'SECONDARY', area: 'Matemática', weeklyHours: 6, description: null, active: true },
   { id: 105, code: 'COM-S1', name: 'Comunicación', level: 'SECONDARY', area: 'Comunicación', weeklyHours: 5, description: null, active: true },
 ];
 
 const TEACHERS: MockTeacher[] = [
-  { id: 201, personId: 901, dni: '40000001', firstNames: 'Rosa', paternalLastName: 'Quispe', maternalLastName: 'Demo', fullName: 'Rosa Quispe Demo', phone: '900000001', specialty: 'Matemática', active: true, email: 'docente@demo.local' },
-  { id: 202, personId: 902, dni: '40000002', firstNames: 'Carlos', paternalLastName: 'Huamán', maternalLastName: 'Demo', fullName: 'Carlos Huamán Demo', phone: null, specialty: 'Ciencias', active: true, email: null },
+  { id: 201, personId: 901, dni: '40000001', firstNames: 'Rosa', paternalLastName: 'Quispe', maternalLastName: 'Demo', fullName: 'Rosa Quispe Demo', phone: '900000001', specialty: 'Matemática', active: true, email: 'docente@demo.local', accountActive: true },
+  { id: 202, personId: 902, dni: '40000002', firstNames: 'Carlos', paternalLastName: 'Huamán', maternalLastName: 'Demo', fullName: 'Carlos Huamán Demo', phone: null, specialty: 'Ciencias', active: true, email: null, accountActive: true },
 ];
 
 const SECTION_COURSES: MockSectionCourse[] = [
@@ -133,13 +195,14 @@ const PADRE: GuardianSummaryResponse = {
 
 function student(
   studentId: number, firstNames: string, paternalLastName: string, sectionId: number, enrollmentId: number, guardians: GuardianSummaryResponse[] = [],
+  enrollmentDate = '2026-02-20', phone: string | null = null,
 ): StudentDetailResponse {
   const section = SECTIONS.find(s => s.id === sectionId)!;
   return {
     studentId, personId: 1000 + studentId, studentCode: `C26${String(studentId).padStart(6, '0')}`, dni: `7${String(studentId).padStart(7, '0')}`,
     firstNames, paternalLastName, maternalLastName: 'Demo', birthDate: section.level === 'PRIMARY' ? '2016-04-12' : '2013-09-03',
     studentStatus: 'ACTIVE', enrollmentId, enrollmentStatus: 'ACTIVE', academicPeriodId: 1, academicPeriodName: PERIOD.name,
-    sectionId, level: section.level, grade: section.grade, sectionName: section.name, phone: null, enrollmentDate: '2026-02-20', guardians,
+    sectionId, level: section.level, grade: section.grade, sectionName: section.name, phone, enrollmentDate, guardians,
   };
 }
 
@@ -151,6 +214,8 @@ function seedGrades(students: StudentDetailResponse[], sectionCourses: MockSecti
   const grades: MockCriterionGrade[] = [];
   for (const bimester of BIMESTERS.filter(b => b.status === 'CERRADO')) {
     for (const s of students) {
+      // Quien se matriculó después del cierre del bimestre no tiene notas de ese bimestre.
+      if ((s.enrollmentDate ?? '') > bimester.endDate) continue;
       for (const sc of sectionCourses.filter(x => x.sectionId === s.sectionId)) {
         for (const criterion of criteriaFor(sc.courseId)) {
           // Una nota sin registrar para mostrar «Sin nota» en la libreta.
@@ -169,15 +234,36 @@ function seedGrades(students: StudentDetailResponse[], sectionCourses: MockSecti
   return grades;
 }
 
+/** Matrículas existentes al día de una fecha: la foto que guarda cada publicación. */
+export function enrolledAt(students: StudentDetailResponse[], isoDate: string): number[] {
+  return students.filter(s => s.enrollmentId !== null && (s.enrollmentDate ?? '') <= isoDate.slice(0, 10)).map(s => s.enrollmentId!);
+}
+
 /** Estado nuevo e independiente: cada sesión del navegador (o cada test) parte de los mismos datos. */
+/** Un bloque por día de lunes a viernes por curso, con el horario del curso; id = scheduleId * 10 + día (1 a 5). */
+function seedScheduleBlocks(sectionCourses: MockSectionCourse[]): MockScheduleBlock[] {
+  const weekly = sectionCourses.filter(sc => sc.active).flatMap(sc => SCHOOL_DAYS.map((day, i) => ({
+    id: sc.scheduleId * 10 + i + 1, sectionCourseId: sc.id, day, startTime: sc.startTime, endTime: sc.endTime, classroom: sc.classroom, active: true,
+  })));
+  // NOTA: bloques sueltos de 45 y 90 min en la sección 12 para ver la grilla con duraciones distintas; no chocan con docente, sección ni aula.
+  const extra: MockScheduleBlock[] = [
+    { id: 4061, sectionCourseId: 304, day: 'MIERCOLES', startTime: '13:00', endTime: '13:45', classroom: 'Aula 1S', active: true },
+    { id: 4062, sectionCourseId: 305, day: 'JUEVES', startTime: '14:00', endTime: '14:45', classroom: null, active: true },
+    { id: 4063, sectionCourseId: 305, day: 'VIERNES', startTime: '15:00', endTime: '16:30', classroom: 'Aula 1S', active: true },
+  ];
+  return [...weekly, ...extra];
+}
+
 export function createMockStore(now: () => Date = () => new Date()): MockStore {
   let id = 10_000;
   const nextId = () => ++id;
   const students = [
-    student(57, 'Ana', 'Arias', 10, 501, [PADRE]),
+    student(57, 'Ana', 'Arias', 10, 501, [PADRE], '2026-02-20', '900000157'),
     student(58, 'Luis', 'Arias', 12, 502, [PADRE]),
     student(59, 'María', 'Torres', 10, 503),
     student(60, 'Jorge', 'Salas', 10, 504),
+    // Hermana matriculada después de la última publicación: vinculada al apoderado pero sin libreta publicada.
+    student(61, 'Sofía', 'Arias', 10, 505, [PADRE], '2026-10-20'),
   ];
   const sectionCourses = SECTION_COURSES.map(sc => ({ ...sc }));
   const today = limaDayOf(now());
@@ -198,24 +284,136 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     courses: COURSES.map(c => ({ ...c })),
     teachers: TEACHERS.map(t => ({ ...t })),
     sectionCourses,
+    scheduleBlocks: seedScheduleBlocks(sectionCourses),
+    criteria: COURSES.flatMap(c => criteriaFor(c.id).map(k => ({
+      id: k.id, courseId: c.id, academicPeriodId: PERIOD.id, name: k.name, description: null, order: k.order, type: 'MANUAL' as const, active: true,
+    }))),
     students,
-    guardianStudentIds: [57, 58],
+    guardianStudentIds: [57, 58, 61],
     attendance: new Map(),
     criterionGrades: seedGrades(students, sectionCourses, nextId),
     incidents: [
       incident(3, '10:05', { severity: 'LEVE', description: 'Llegó sin el material de trabajo solicitado.', actionsTaken: 'Se conversó con la estudiante.' }),
       incident(12, '11:40', { sectionCourseId: 302, severity: 'MODERADA', location: 'Patio', description: 'Discusión con un compañero durante el recreo.' }),
       incident(6, '09:15', { enrollmentId: 504, studentId: 60, studentName: 'Jorge Salas Demo', studentCode: 'C26000060', severity: 'LEVE', description: 'Uso del celular en clase.' }),
+      // Hijo 58 (Luis): una GRAVE y una MODERADA, con otro docente para no alterar la lista del docente 201.
+      incident(5, '10:30', { sectionCourseId: 304, sectionId: 12, enrollmentId: 502, studentId: 58, studentName: 'Luis Arias Demo', studentCode: 'C26000058', teacherId: 202, teacherName: 'Carlos Huamán Demo', severity: 'GRAVE', location: 'Patio', description: 'Agresión física a un compañero durante el recreo.' }),
+      incident(9, '08:45', { sectionCourseId: 304, sectionId: 12, enrollmentId: 502, studentId: 58, studentName: 'Luis Arias Demo', studentCode: 'C26000058', teacherId: 202, teacherName: 'Carlos Huamán Demo', severity: 'MODERADA', description: 'Interrumpió la clase en repetidas ocasiones.' }),
     ],
     publications: [
       { bimesterId: 11, publishedAt: '2026-05-15T10:00:00-05:00', revision: 1 },
       { bimesterId: 12, publishedAt: '2026-07-24T10:00:00-05:00', revision: 2 },
       { bimesterId: 13, publishedAt: '2026-10-09T10:00:00-05:00', revision: 1 },
-    ],
+    ].map(p => ({ ...p, enrollmentIds: enrolledAt(students, p.publishedAt) })),
     justifications: [],
+    activities: [],
+    activityGrades: [],
+    activityGradeHistory: [],
+    materials: [],
+    staff: STAFF.map(a => ({ ...a })),
+    audit: [],
+    securityAlerts: [],
+    notifications: seedNotifications(now()),
+    criterionKeys: new Map(),
   };
-  store.justifications = seedJustifications(store);
+  store.justifications = [...seedJustifications(store), ...seedAttendanceJustificationDay(store)];
+  seedActivities(store);
+  store.materials = seedMaterials(store);
+  store.audit = seedAudit(store);
+  store.securityAlerts = seedSecurityAlerts();
   return store;
+}
+
+const STAFF: StaffAccountSummary[] = [
+  { userId: 950, personId: 960, dni: '42000001', fullName: 'Marta Rojas Demo', email: 'secretaria@demo.local', active: true },
+  { userId: 951, personId: null, dni: null, fullName: null, email: 'direccion@demo.local', active: true },
+  { userId: 952, personId: 962, dni: '42000002', fullName: 'Pedro Vega Demo', email: 'pedro.vega@demo.local', active: false },
+];
+
+/** Cuenta de usuario simulada del docente: 700 + id del docente (la misma que usa la ficha de gestión). */
+export const teacherUserId = (teacherId: number) => 700 + teacherId;
+
+/**
+ * Actividades del IV Bimestre de Matemática (301) y Comunicación (302) de 5.º A. La sección 10 incluye a Sofía (61),
+ * matriculada después de publicar la actividad «Práctica de fracciones»: no es elegible para PA en ella.
+ */
+function seedActivities(store: MockStore): void {
+  const base = { createdByTeacherId: 201, bimesterId: 14, updatedAt: null, annulledAt: null, annulledByUserId: null, annulmentReason: null };
+  const published = '2026-10-15T15:00:00Z';
+  const practica = { ...base, id: store.nextId(), sectionCourseId: 301, title: 'Práctica de fracciones', description: 'Ejercicios 1 al 10 del cuaderno de trabajo.', type: 'PRACTICA', cuentaParaPa: true, status: 'PUBLICADA', createdAt: '2026-10-14T15:00:00Z', publishedAt: published } as AcademicActivity;
+  const tarea = { ...base, id: store.nextId(), sectionCourseId: 301, title: 'Tarea de geometría', description: null, type: 'TAREA', cuentaParaPa: false, status: 'PLANIFICADA', createdAt: '2026-10-22T15:00:00Z', publishedAt: null } as AcademicActivity;
+  const examen = {
+    ...base, id: store.nextId(), sectionCourseId: 301, title: 'Examen de repaso', description: null, type: 'EXAMEN', cuentaParaPa: true, status: 'ANULADA',
+    createdAt: '2026-10-16T15:00:00Z', publishedAt: '2026-10-16T16:00:00Z', annulledAt: '2026-10-20T15:00:00Z', annulledByUserId: teacherUserId(201), annulmentReason: 'Se reprogramó la evaluación.',
+  } as AcademicActivity;
+  const lectura = { ...base, id: store.nextId(), sectionCourseId: 302, title: 'Comprensión de lectura', description: null, type: 'TAREA', cuentaParaPa: true, status: 'PUBLICADA', createdAt: '2026-10-14T16:00:00Z', publishedAt: published } as AcademicActivity;
+  store.activities = [practica, tarea, examen, lectura];
+  const grade = (activity: AcademicActivity, enrollmentId: number, value: number, version = 1): ActivityGrade => ({
+    id: store.nextId(), activityId: activity.id, enrollmentId, grade: value, registeredByTeacherId: 201, registeredAt: '2026-10-18T15:00:00Z',
+    updatedAt: version > 1 ? '2026-10-19T15:00:00Z' : null, version,
+  });
+  const corrected = grade(practica, 503, 12.5, 2);
+  store.activityGrades = [grade(practica, 501, 15), corrected, grade(lectura, 501, 17)];
+  store.activityGradeHistory = [
+    { id: store.nextId(), gradeId: corrected.id, previousGrade: null, newGrade: 10, actorId: teacherUserId(201), reason: null, changedAt: '2026-10-18T15:00:00Z', previousVersion: 0, newVersion: 1 },
+    { id: store.nextId(), gradeId: corrected.id, previousGrade: 10, newGrade: 12.5, actorId: teacherUserId(201), reason: 'Error de digitación en la nota.', changedAt: '2026-10-19T15:00:00Z', previousVersion: 1, newVersion: 2 },
+  ];
+}
+
+function seedMaterials(store: MockStore): ClassMaterial[] {
+  const pdf = 'application/pdf';
+  const pptx = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+  const docx = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  const material = (sectionCourseId: number, title: string, description: string | null, mimeType: string, originalName: string, sizeBytes: number, over: Partial<ClassMaterial> = {}): ClassMaterial => ({
+    id: store.nextId(), sectionCourseId, authorTeacherId: 201, authorTeacherName: 'Rosa Quispe Demo', title, description, status: 'PUBLICADO',
+    createdAt: '2026-09-07T15:00:00Z', publishedAt: '2026-09-07T15:00:00Z', withdrawnAt: null, withdrawnByUserId: null, withdrawalReason: null,
+    file: { originalName, mimeType, sizeBytes }, ...over,
+  });
+  return [
+    material(301, 'Guía de fracciones', 'Resumen con ejemplos resueltos.', pdf, 'guia-fracciones.pdf', 245_760),
+    material(301, 'Presentación de geometría', null, pptx, 'geometria.pptx', 1_048_576),
+    material(301, 'Práctica anterior', null, pdf, 'practica-anterior.pdf', 102_400, {
+      status: 'RETIRADO', withdrawnAt: '2026-09-20T15:00:00Z', withdrawnByUserId: teacherUserId(201), withdrawalReason: 'Contenía un error en el enunciado 4.',
+    }),
+    material(302, 'Lectura del mes', 'Texto para la comprensión lectora.', docx, 'lectura-del-mes.docx', 51_200),
+  ];
+}
+
+/** Alertas ficticias que cubren los siete tipos de evidencia y los tres estados. Usuarios 1 y 2 son los de la auditoría simulada. */
+function seedSecurityAlerts(): SecurityAlertResponse[] {
+  const alert = (id: number, type: string, userId: number, evidence: Record<string, unknown>, createdAt: string,
+    review?: { state: 'REVIEWED' | 'DISMISSED'; by: number; reason: string; at: string }): SecurityAlertResponse => ({
+    id, type, userId, evidence, createdAt, state: review?.state ?? 'OPEN',
+    reviewedBy: review?.by ?? null, reviewReason: review?.reason ?? null, reviewedAt: review?.at ?? null,
+  });
+  return [
+    alert(6, 'MASS_GRADES', 2, { count: 21, threshold: 20, windowMinutes: 10 }, '2026-10-20T15:05:00Z'),
+    alert(5, 'DIFFERENT_ACTIVE_SESSION', 3, { rule: 'DIFFERENT_ACTIVE_SESSION' }, '2026-10-19T13:40:00Z'),
+    alert(4, 'ACCOUNT_LOCKED', 5, { rule: 'ACCOUNT_LOCKED' }, '2026-10-18T22:10:00Z',
+      { state: 'REVIEWED', by: 1, reason: 'La persona olvidó su contraseña; se le restableció el acceso.', at: '2026-10-19T14:00:00Z' }),
+    alert(3, 'OUTSIDE_SCHOOL_HOURS', 4, { rule: 'OUTSIDE_SCHOOL_HOURS' }, '2026-10-17T03:30:00Z',
+      { state: 'DISMISSED', by: 1, reason: 'Ingreso esperado: revisión de notas antes del cierre del bimestre.', at: '2026-10-17T14:20:00Z' }),
+    alert(2, 'NEW_DEVICE', 2, { rule: 'NEW_DEVICE' }, '2026-10-16T12:15:00Z'),
+    alert(1, 'MASS_ATTENDANCE', 1, { count: 45, threshold: 40, windowMinutes: 10 }, '2026-10-15T16:00:00Z'),
+  ];
+}
+
+function seedAudit(store: MockStore): AuditDetailResponse[] {
+  const event = (n: number, entity: string, entityId: number, action: string, userId: number | null, reason: string | null,
+    previousValue: Record<string, unknown> | null, newValue: Record<string, unknown> | null): AuditDetailResponse => ({
+    id: store.nextId(), userId, entity, entityId, action, reason, occurredAt: `2026-10-${String(10 + n).padStart(2, '0')}T14:30:00Z`,
+    previousValue, newValue, sourceIp: userId === null ? null : '192.0.2.10', userAgent: userId === null ? null : 'Navegador de prueba',
+  });
+  return [
+    event(1, 'COURSE', 101, 'UPDATE', 1, 'Corrección de horas semanales.', { weeklyHours: 5 }, { weeklyHours: 6 }),
+    event(2, 'TEACHER', 201, 'UPDATE', 1, 'Actualización de teléfono.', { phone: null }, { phone: '900000001' }),
+    event(3, 'SECTION', 10, 'CREATE', 1, null, null, { name: 'A', grade: 5 }),
+    event(4, 'SCHEDULE', 4011, 'CREATE', 1, null, null, { day: 'LUNES', startTime: '08:00' }),
+    event(5, 'ATTENDANCE_SESSION', 401, 'UPDATE', 1, 'Contingencia por falla del lector.', { present: 20 }, { present: 22 }),
+    event(6, 'SECTION', 11, 'UPDATE', 2, 'Cambio de capacidad.', { maxCapacity: 28 }, { maxCapacity: 30 }),
+    event(7, 'COURSE', 103, 'CREATE', 2, null, null, { code: 'CYT-P5' }),
+    event(8, 'TEACHER', 202, 'CREATE', null, 'Carga inicial del sistema.', null, { dni: '40000002' }),
+  ];
 }
 
 /** Estado de asistencia: el guardado por el docente o uno determinista para días pasados. Hoy sin registrar: null. */
@@ -223,6 +421,8 @@ export function attendanceStatus(store: MockStore, sc: MockSectionCourse, enroll
   const saved = store.attendance.get(`${sc.scheduleId}|${day}`)?.get(enrollmentId);
   if (saved) return saved;
   if (day >= limaDayOf(store.now())) return null;
+  // Antes de su matrícula el alumno no tiene sesiones registradas.
+  if (day < (store.students.find(s => s.enrollmentId === enrollmentId)?.enrollmentDate ?? '')) return null;
   const roll = (dayIndex(day) * 7 + sc.id + enrollmentId * 3) % 23;
   return roll === 0 ? 'INASISTENCIA' : roll === 1 ? 'TARDANZA' : 'PRESENTE';
 }
@@ -310,7 +510,7 @@ function seedJustifications(store: MockStore): AttendanceJustification[] {
   const at = (day: string, time: string) => new Date(`${day}T${time}:00${LIMA_OFFSET}`).toISOString();
   const seed = (
     session: MockAttendanceSession | undefined,
-    status: 'PENDIENTE' | 'OBSERVADA' | 'APROBADA',
+    status: 'PENDIENTE' | 'OBSERVADA' | 'APROBADA' | 'RECHAZADA',
     reason: string,
     attachment: boolean,
     reviewComment: string | null,
@@ -336,7 +536,52 @@ function seedJustifications(store: MockStore): AttendanceJustification[] {
     seed(faltas[2], 'OBSERVADA', 'Congestión vehicular imprevista en la ruta escolar.', false,
       'Por favor precisar si cuenta con constancia o reporte del servicio de transporte.'),
     seed(faltas[3], 'APROBADA', 'Descanso médico por gripe.', true, 'Constancia médica conforme.'),
+    seed(faltas[4], 'RECHAZADA', 'Motivo familiar sin documento de respaldo.', false, 'No se adjuntó sustento.'),
   ].filter((j): j is AttendanceJustification => j !== null);
+}
+
+/** Último día laborable del periodo, al menos dos días antes de hoy y posterior a la matrícula de Sofía (2026-10-20); null si no hay. */
+function demoAttendanceDay(store: MockStore): string | null {
+  const period = store.periods[0];
+  for (let day = addDays(limaDayOf(store.now()), -2), n = 0; n < 14; day = addDays(day, -1), n++) {
+    if (day > '2026-10-20' && day >= period.startDate && day <= period.endDate && isWeekday(day)) return day;
+  }
+  return null;
+}
+
+/**
+ * Día pasado de la sección 10 con las cuatro justificaciones (FRONT #169), para la vista del docente por fecha y el diálogo de Dirección.
+ * Usa a María (503) y Jorge (504), que no están vinculados al apoderado de prueba; Ana y el resto quedan con su asistencia habitual,
+ * sin justificación. Curso 301: PENDIENTE y OBSERVADA; curso 302: APROBADA y RECHAZADA. No siembra datos de hoy.
+ */
+function seedAttendanceJustificationDay(store: MockStore): AttendanceJustification[] {
+  const day = demoAttendanceDay(store);
+  if (!day) return [];
+  const plan: { scId: number; enrollmentId: number; attendance: TeacherAttendanceStatus; status: 'PENDIENTE' | 'OBSERVADA' | 'APROBADA' | 'RECHAZADA'; reason: string; comment: string | null }[] = [
+    { scId: 301, enrollmentId: 503, attendance: 'TARDANZA', status: 'PENDIENTE', reason: 'Retraso del transporte escolar.', comment: null },
+    { scId: 301, enrollmentId: 504, attendance: 'INASISTENCIA', status: 'OBSERVADA', reason: 'Control médico de rutina.', comment: 'Indicar si cuenta con constancia de atención.' },
+    { scId: 302, enrollmentId: 503, attendance: 'INASISTENCIA', status: 'APROBADA', reason: 'Descanso médico indicado por el pediatra.', comment: 'Constancia conforme.' },
+    { scId: 302, enrollmentId: 504, attendance: 'TARDANZA', status: 'RECHAZADA', reason: 'Llegué tarde por una gestión familiar.', comment: 'El motivo no corresponde a una justificación.' },
+  ];
+  const at = (time: string) => new Date(`${day}T${time}:00${LIMA_OFFSET}`).toISOString();
+  return plan.map(row => {
+    const sc = store.sectionCourses.find(x => x.id === row.scId)!;
+    const key = `${sc.scheduleId}|${day}`;
+    store.attendance.set(key, new Map([...(store.attendance.get(key) ?? []), [row.enrollmentId, row.attendance]]));
+    const learner = store.students.find(x => x.enrollmentId === row.enrollmentId)!;
+    const created = at('18:00');
+    const reviewed = at('20:00');
+    return {
+      id: store.nextId(), attendanceId: attendanceId(sc, row.enrollmentId, day), studentId: learner.studentId, studentName: studentFullName(learner), studentCode: learner.studentCode,
+      date: day, courseName: store.courses.find(c => c.id === sc.courseId)!.name, attendanceStatus: row.attendance as 'INASISTENCIA' | 'TARDANZA',
+      reason: row.reason, status: row.status, attachmentName: null, attachmentMimeType: null, attachmentSizeBytes: null, reviewComment: row.comment, response: null,
+      createdAt: created, updatedAt: row.status === 'PENDIENTE' ? created : reviewed,
+      history: [
+        { from: null, to: 'PENDIENTE' as const, comment: null, at: created },
+        ...(row.status === 'PENDIENTE' ? [] : [{ from: 'PENDIENTE' as const, to: row.status, comment: row.comment, at: reviewed }]),
+      ],
+    };
+  });
 }
 
 export const sectionStudents = (store: MockStore, sectionId: number) =>

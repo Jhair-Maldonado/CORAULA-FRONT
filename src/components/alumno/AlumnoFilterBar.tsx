@@ -30,14 +30,14 @@ export const AlumnoFilterBar: React.FC<AlumnoFilterBarProps> = ({
       <div className="flex flex-wrap items-center gap-6 sm:gap-8">
         {filters.map((f, idx) => (
           <div key={idx} className="flex flex-col gap-0.5">
-            <span className="text-[10px] font-medium text-[#6B7280]">
+            <span className="text-[10px] font-medium text-muted">
               {f.label}
             </span>
             {f.options && f.onChange ? (
               <select
                 value={f.value}
                 onChange={(e) => f.onChange?.(e.target.value)}
-                className="bg-transparent text-[13px] font-bold text-[#111827] cursor-pointer outline-none hover:text-[#BE123C] focus:ring-1 focus:ring-[#BE123C]/30 rounded pr-1"
+                className="bg-transparent text-[13px] font-bold text-ink cursor-pointer outline-none hover:text-accent focus:ring-1 focus:ring-accent/30 rounded pr-1"
               >
                 {f.options.map((opt) => (
                   <option key={opt} value={opt}>
@@ -46,7 +46,7 @@ export const AlumnoFilterBar: React.FC<AlumnoFilterBarProps> = ({
                 ))}
               </select>
             ) : (
-              <span className="text-[13px] font-bold text-[#111827] flex items-center gap-1 cursor-default">
+              <span className="text-[13px] font-bold text-ink flex items-center gap-1 cursor-default">
                 {f.value}
               </span>
             )}

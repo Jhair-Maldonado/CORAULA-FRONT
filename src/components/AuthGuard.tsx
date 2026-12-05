@@ -5,11 +5,11 @@ import { useRouter, usePathname } from 'next/navigation';
 import { AuthContext } from '@/contexts/AuthContext';
 import { BackendRole } from '@/types';
 import { GlobalLoader } from '@/components/GlobalLoader';
-import { CHANGE_PASSWORD_ROUTE } from '@/utils/authRoutes';
+import { CHANGE_PASSWORD_ROUTE, loginPathForPathname, portalPathForRole } from '@/utils/authRoutes';
 
 interface AuthGuardProps {
   children: React.ReactNode;
-  allowedRoles: BackendRole[];
+  allowedRoles: readonly BackendRole[];
 }
 
 /**
@@ -43,15 +43,11 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
 
   useEffect(() => {
     if (!authContext || authContext.status === 'loading') return;
+    // Cierre voluntario en curso: `logout()` ya navega a `/`; redirigir aquí lo pisaría.
+    if (authContext.loggingOut) return;
 
     if (authContext.status === 'unauthenticated' || !authContext.sessionValid || !authContext.isSessionPhysicallyValid()) {
-      if (pathname.startsWith('/administrador')) {
-        router.replace('/login/security/administrador');
-      } else if (pathname.startsWith('/docente')) {
-        router.replace('/docente/login');
-      } else {
-        router.replace('/login');
-      }
+      router.replace(loginPathForPathname(pathname));
       return;
     }
 
@@ -64,36 +60,17 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
     if (authContext.status === 'authenticated') {
       const userRole = authContext.role;
       if (!userRole || !allowedRoles.includes(userRole)) {
-        // Si el usuario intenta entrar al módulo docente pero tiene otro rol, enviarlo al login docente
-        if (pathname.startsWith('/docente')) {
-          router.replace('/docente/login');
-          return;
-        }
         if (pathname.startsWith('/administrador')) {
           router.replace('/login/security/administrador');
           return;
         }
-        if (pathname.startsWith('/alumno')) {
-          router.replace('/alumno/login');
-          return;
-        }
 
-        if (userRole === 'ADMINISTRADOR' || userRole === 'DIRECTIVO') {
-          router.replace('/administrador');
-        } else if (userRole === 'DOCENTE') {
-          router.replace('/docente');
-        } else if (userRole === 'ESTUDIANTE') {
-          router.replace('/alumno');
-        } else if (userRole === 'APODERADO') {
-          router.replace('/padre');
-        } else {
-          router.replace('/login');
-        }
+        router.replace(portalPathForRole(userRole));
       }
     }
   }, [authContext, pathname, router, allowedRoles]);
 
-  if (!authContext || authContext.status === 'loading') {
+  if (!authContext || authContext.status === 'loading' || authContext.loggingOut) {
     return <GlobalLoader />;
   }
 

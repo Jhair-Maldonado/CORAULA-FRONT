@@ -5,7 +5,6 @@ import {
   CursoCalificacion,
   RegistroAsistenciaDia,
   HorarioSemanaPadre,
-  ComunicadoPadre,
   CuotaPension,
   ResumenDashboardPadre,
   AlertaAsistencia,
@@ -22,30 +21,20 @@ import {
   MOCK_ALERTAS_ASISTENCIA,
   MOCK_INCIDENCIAS_ASISTENCIA,
   MOCK_HORARIO_SOFIA,
-  MOCK_COMUNICADOS,
   MOCK_PAGOS,
   MOCK_CHAT_CONTACTOS_PADRE,
   getMockResumenDashboard
 } from './mocks/mockPadres';
 
 import {
-  AlumnoPerfil,
-  CalificacionesAlumnoData,
-  ResumenAsistenciaAlumno,
-  HorarioAlumnoData,
   MaterialesAlumnoData,
-  ContactoDocenteAlumno,
-  ResumenDashboardAlumno
+  ContactoDocenteAlumno
 } from '@/types/alumno';
 
 import {
-  MOCK_ALUMNO_PERFIL,
-  MOCK_CALIFICACIONES_ALUMNO,
-  MOCK_ASISTENCIA_ALUMNO,
-  MOCK_HORARIO_ALUMNO,
+  MOCK_ALUMNO_ID,
   MOCK_MATERIALES_ALUMNO,
   MOCK_MENSAJES_DOCENTES,
-  MOCK_RESUMEN_DASHBOARD_ALUMNO
 } from './mocks/mockAlumno';
 
 import {
@@ -84,6 +73,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1
 // Retardo simulado para validar estados de carga (Loading skeleton / spinners)
 const mockDelay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
+// TODO(#176): getAuthToken, fetchWithAuth y coraula_token siguen en uso (alumno: materiales y mensajes; docente: chat; funciones heredadas del apoderado sin importadores); se retiran junto con src/lib/api.ts.
 /**
  * Obtiene el token de autenticación almacenado en el navegador (cliente)
  */
@@ -284,62 +274,6 @@ export async function getHorario(hijoId: string): Promise<HorarioSemanaPadre[]> 
 }
 
 // ==========================================
-// 6. COMUNICADOS Y CIRCULARES
-// ==========================================
-
-/**
- * Obtiene los comunicados escolares dirigidos al padre
- */
-export async function getComunicados(hijoId?: string): Promise<ComunicadoPadre[]> {
-  if (USE_MOCKS) {
-    await mockDelay(300);
-    return [...MOCK_COMUNICADOS];
-  }
-  // TODO(backend): Confirmar endpoint GET /comunicados?para=padres&hijoId=:id
-  const query = new URLSearchParams();
-  if (hijoId) query.set('hijoId', hijoId);
-  return fetchWithAuth<ComunicadoPadre[]>(`/comunicados?${query.toString()}`);
-}
-
-/**
- * Marca un comunicado como leído
- */
-export async function marcarComunicadoLeido(comunicadoId: string): Promise<boolean> {
-  if (USE_MOCKS) {
-    await mockDelay(150);
-    const comm = MOCK_COMUNICADOS.find(c => c.id === comunicadoId);
-    if (comm) comm.leido = true;
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint PATCH /comunicados/:id/lectura
-  await fetchWithAuth(`/comunicados/${comunicadoId}/lectura`, { method: 'PATCH' });
-  return true;
-}
-
-/**
- * Firma digitalmente una circular o autorización escolar
- */
-export async function firmarComunicado(comunicadoId: string, nombreFirma: string): Promise<boolean> {
-  if (USE_MOCKS) {
-    await mockDelay(350);
-    const comm = MOCK_COMUNICADOS.find(c => c.id === comunicadoId);
-    if (comm) {
-      comm.firmado = true;
-      comm.firmaNombre = nombreFirma;
-      comm.firmaFecha = new Date().toISOString().replace('T', ' ').slice(0, 16);
-      comm.leido = true;
-    }
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint POST /comunicados/:id/firmar con payload { firmaNombre, timestamp }
-  await fetchWithAuth(`/comunicados/${comunicadoId}/firmar`, {
-    method: 'POST',
-    body: JSON.stringify({ nombreFirma }),
-  });
-  return true;
-}
-
-// ==========================================
 // 7. PAGOS Y PENSIONES
 // ==========================================
 
@@ -440,81 +374,6 @@ export async function enviarMensajeChat(contactoId: string, texto: string): Prom
 // ==========================================
 
 /**
- * Obtiene el perfil completo del alumno autenticado
- */
-export async function getPerfilAlumno(): Promise<AlumnoPerfil> {
-  if (simulated('alumno')) {
-    await mockDelay(200);
-    return { ...MOCK_ALUMNO_PERFIL };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/perfil
-  return fetchWithAuth<AlumnoPerfil>('/alumno/perfil');
-}
-
-/**
- * Obtiene el resumen del dashboard del alumno (Pantalla 1)
- */
-export async function getResumenDashboardAlumno(): Promise<ResumenDashboardAlumno> {
-  if (simulated('alumno')) {
-    await mockDelay(300);
-    return { ...MOCK_RESUMEN_DASHBOARD_ALUMNO };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/dashboard
-  return fetchWithAuth<ResumenDashboardAlumno>('/alumno/dashboard');
-}
-
-/**
- * Obtiene el registro de calificaciones del alumno con desglose y tendencias (Pantalla 3)
- */
-export async function getCalificacionesAlumno(
-  periodo?: string,
-  curso?: string
-): Promise<CalificacionesAlumnoData> {
-  if (simulated('alumno')) {
-    await mockDelay(300);
-    let data = { ...MOCK_CALIFICACIONES_ALUMNO };
-    if (curso && curso !== 'Todos los cursos') {
-      data = {
-        ...data,
-        cursos: data.cursos.filter(c => c.curso.toLowerCase() === curso.toLowerCase())
-      };
-    }
-    return data;
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/calificaciones con query params (?periodo, ?curso)
-  const query = new URLSearchParams();
-  if (periodo) query.set('periodo', periodo);
-  if (curso && curso !== 'Todos los cursos') query.set('curso', curso);
-  return fetchWithAuth<CalificacionesAlumnoData>(`/alumno/calificaciones?${query.toString()}`);
-}
-
-/**
- * Obtiene el reporte y marcaciones de asistencia del alumno (Pantalla 2)
- */
-export async function getAsistenciaAlumno(mes?: string): Promise<ResumenAsistenciaAlumno> {
-  if (simulated('alumno')) {
-    await mockDelay(250);
-    return { ...MOCK_ASISTENCIA_ALUMNO };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/asistencia (?mes)
-  const query = new URLSearchParams();
-  if (mes) query.set('mes', mes);
-  return fetchWithAuth<ResumenAsistenciaAlumno>(`/alumno/asistencia?${query.toString()}`);
-}
-
-/**
- * Obtiene el horario semanal de clases y próxima sesión (Pantalla 4)
- */
-export async function getHorarioAlumno(): Promise<HorarioAlumnoData> {
-  if (simulated('alumno')) {
-    await mockDelay(250);
-    return { ...MOCK_HORARIO_ALUMNO };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/horario
-  return fetchWithAuth<HorarioAlumnoData>('/alumno/horario');
-}
-
-/**
  * Obtiene el repositorio de materiales y guías de estudio del alumno (Pantalla 5)
  */
 export async function getMaterialesAlumno(
@@ -568,7 +427,7 @@ export async function enviarMensajeDocenteAlumno(
     if (docente) {
       const nuevo = {
         id: `msg-${Date.now()}`,
-        emisorId: MOCK_ALUMNO_PERFIL.id,
+        emisorId: MOCK_ALUMNO_ID,
         receptorId: docenteId,
         contenido: texto,
         hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

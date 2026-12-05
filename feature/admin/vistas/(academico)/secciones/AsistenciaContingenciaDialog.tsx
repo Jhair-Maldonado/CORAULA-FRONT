@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import JustificacionAsistencia from '@/components/attendance/JustificacionAsistencia';
 import SelectorEstadoAsistencia from '@/components/attendance/SelectorEstadoAsistencia';
+import EtiquetaJustificacion from '@/components/attendance/EtiquetaJustificacion';
 import {
   ATTENDANCE_REASON_MAX_LENGTH,
   DEFAULT_CONTINGENCY_CAUSE,
@@ -175,7 +176,10 @@ export default function AsistenciaContingenciaDialog({ relation, sectionLabel, c
                 onClick={() => setDraft(Object.fromEntries(session.students.map(s => [s.enrollmentId, 'PRESENTE'])))}>Marcar todos presentes</button></li>}
               {session.students.map((student, index) => <li key={student.enrollmentId}
                 className="px-3.5 py-2.5 rounded-xl border border-line bg-white flex items-center justify-between gap-3">
-                <span className="text-xs sm:text-sm font-semibold break-words"><span className="text-muted mr-2">{index + 1}.</span>{student.fullName}</span>
+                <span className="min-w-0 flex flex-col items-start gap-1">
+                  <span className="text-xs sm:text-sm font-semibold break-words"><span className="text-muted mr-2">{index + 1}.</span>{student.fullName}</span>
+                  <EtiquetaJustificacion status={student.justificationStatus} />
+                </span>
                 {canManage
                   ? <SelectorEstadoAsistencia studentName={student.fullName} status={draft[student.enrollmentId] ?? 'PRESENTE'} disabled={saving}
                     onChange={status => setDraft(previous => ({ ...previous, [student.enrollmentId]: status }))} />

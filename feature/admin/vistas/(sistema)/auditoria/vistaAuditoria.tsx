@@ -1,31 +1,19 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { AlertCircleIcon, Cancel01Icon, Clock01Icon, Search01Icon } from 'hugeicons-react';
+import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
+import { Cancel01Icon, Clock01Icon, Search01Icon } from 'hugeicons-react';
 import { auditService, auditErrorMessage } from '@/services/management/auditService';
 import type { AuditDetailResponse, AuditListParams, PagedAuditResponse } from '@/types/auditApi';
+import { useCan } from '@/hooks/useCan';
+import { localDayISO } from '@/lib/localDay';
+import { button, ErrorNotice, focus, input } from './estilosAuditoria';
+import { AlertasSeguridad } from './AlertasSeguridad';
 
-const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
-const button = `min-h-10 px-4 py-2 rounded-xl border border-line text-xs font-bold hover:bg-neutral disabled:opacity-40 disabled:cursor-not-allowed ${focus}`;
-const input = `w-full min-h-10 rounded-xl border border-line bg-neutral/40 px-3 py-2 text-xs text-ink ${focus}`;
 const emptyFilters = { entity: '', action: '', userId: '', from: '', to: '' };
-
-function localDayISO(value: string, nextDay = false): string | undefined {
-  if (!value) return undefined;
-  const [year, month, day] = value.split('-').map(Number);
-  return new Date(year, month - 1, day + (nextDay ? 1 : 0)).toISOString();
-}
 
 function localDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString('es-PE', { dateStyle: 'medium', timeStyle: 'medium' });
-}
-
-function ErrorNotice({ message, retry }: { message: string; retry: () => void }) {
-  return <div role="alert" className="p-4 border border-line rounded-xl bg-white text-ink text-xs">
-    <p className="flex items-center gap-2"><AlertCircleIcon size={18} aria-hidden="true" className="text-accent shrink-0" />{message}</p>
-    <button type="button" onClick={retry} className={`${button} mt-3`}>Reintentar</button>
-  </div>;
 }
 
 function AuditDetail({ id, onClose }: { id: number; onClose: () => void }) {
@@ -95,7 +83,12 @@ function AuditDetail({ id, onClose }: { id: number; onClose: () => void }) {
   </div>;
 }
 
-export default function VistaAuditoria() {
+/**
+ * Pestaña «Eventos».
+ * DECISION(#186): el refactor R2 (hook y adapter) de «Eventos» se aplaza a un issue de seguimiento que creará el usuario; hoy esta
+ * vista aún llama a `auditService` directamente. Solo la parte nueva (alertas) cumple R2 completo.
+ */
+function EventosAuditoria() {
   const [filters, setFilters] = useState(emptyFilters);
   const [query, setQuery] = useState<AuditListParams>({ page: 0, size: 20 });
   const [revision, setRevision] = useState(0);
@@ -121,13 +114,7 @@ export default function VistaAuditoria() {
     setRevision(n => n + 1);
   }
 
-  return <div className="w-full min-w-0 h-full overflow-y-auto bg-canvas p-4 sm:p-6 font-sans text-ink">
-    <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-col gap-6">
-      <header>
-        <span className="text-accent text-[10px] font-bold tracking-widest">SEGURIDAD Y TRAZABILIDAD</span>
-        <h1 className="text-2xl font-bold tracking-tight mt-0.5">Auditoría del sistema</h1>
-        <p className="text-muted text-xs font-medium mt-1">Consulta las operaciones registradas y revisa los cambios realizados en los módulos institucionales.</p>
-      </header>
+  return <>
       <form onSubmit={applyFilters} className="bg-white border border-line rounded-2xl p-4 shadow-sm">
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
           {([
@@ -174,7 +161,57 @@ export default function VistaAuditoria() {
           </div>
         </div>
       </>}
-    </div>
     {selectedId !== null && <AuditDetail key={selectedId} id={selectedId} onClose={() => setSelectedId(null)} />}
+  </>;
+}
+
+type Tab = 'events' | 'alerts';
+const TABS: ReadonlyArray<{ id: Tab; label: string }> = [
+  { id: 'events', label: 'Eventos' },
+  { id: 'alerts', label: 'Alertas de seguridad' },
+];
+
+/** Pestañas accesibles (flechas, Inicio y Fin) para alternar entre eventos y alertas. */
+function AuditTabs({ tabs, active, onChange }: { tabs: typeof TABS; active: Tab; onChange: (tab: Tab) => void }) {
+  function onKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    const next = event.key === 'ArrowRight' ? (index + 1) % tabs.length
+      : event.key === 'ArrowLeft' ? (index - 1 + tabs.length) % tabs.length
+        : event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1 : -1;
+    if (next < 0) return;
+    event.preventDefault();
+    onChange(tabs[next].id);
+    document.getElementById(`audit-tab-${tabs[next].id}`)?.focus();
+  }
+  return <div role="tablist" aria-label="Secciones de auditoría" className="flex gap-2 border-b border-line">
+    {tabs.map((tab, index) => <button key={tab.id} id={`audit-tab-${tab.id}`} type="button" role="tab" aria-selected={active === tab.id}
+      aria-controls={active === tab.id ? `audit-panel-${tab.id}` : undefined} tabIndex={active === tab.id ? 0 : -1} onClick={() => onChange(tab.id)} onKeyDown={event => onKeyDown(event, index)}
+      className={`min-h-10 px-4 py-2 text-xs font-bold border-b-2 -mb-px ${focus} ${active === tab.id ? 'border-accent text-accent' : 'border-transparent text-muted hover:text-ink'}`}>{tab.label}</button>)}
+  </div>;
+}
+
+/** Auditoría del sistema: eventos registrados y alertas de seguridad (solo ADMINISTRADOR; DIRECTIVO por URL directa ve acceso denegado). */
+export default function VistaAuditoria() {
+  const canAudit = useCan('audit.read');
+  const canReadAlerts = useCan('securityAlert.read');
+  const [tab, setTab] = useState<Tab>('events');
+  const tabs = canReadAlerts ? TABS : TABS.slice(0, 1);
+  const active = tabs.some(item => item.id === tab) ? tab : 'events';
+
+  return <div className="w-full min-w-0 h-full overflow-y-auto bg-canvas p-4 sm:p-6 font-sans text-ink">
+    <div className="max-w-7xl mx-auto w-full min-w-0 flex flex-col gap-6">
+      <header>
+        <span className="text-accent text-[10px] font-bold tracking-widest">SEGURIDAD Y TRAZABILIDAD</span>
+        <h1 className="text-2xl font-bold tracking-tight mt-0.5">Auditoría del sistema</h1>
+        <p className="text-muted text-xs font-medium mt-1">Consulta las operaciones registradas y revisa los cambios realizados en los módulos institucionales.</p>
+      </header>
+      {!canAudit
+        ? <div role="alert" className="p-4 border border-line rounded-xl bg-white text-ink text-xs">Acceso no autorizado. No tienes permiso para consultar auditoría.</div>
+        : <>
+          {tabs.length > 1 && <AuditTabs tabs={tabs} active={active} onChange={setTab} />}
+          <div role={tabs.length > 1 ? 'tabpanel' : undefined} id={`audit-panel-${active}`} aria-labelledby={tabs.length > 1 ? `audit-tab-${active}` : undefined} className="flex flex-col gap-6">
+            {active === 'events' ? <EventosAuditoria /> : <AlertasSeguridad />}
+          </div>
+        </>}
+    </div>
   </div>;
 }

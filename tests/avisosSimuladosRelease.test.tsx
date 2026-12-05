@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'rea
 import { AxiosError, type AxiosResponse } from 'axios';
 import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.shared-runtime';
+import { AuthContext } from '../src/contexts/AuthContext';
 
 // #121 (REL-AVISOS-SIMULADOS): with real data enabled (NEXT_PUBLIC_USE_MOCKS=false) the modules without backend
 // keep demo data, show the notice and never call the nonexistent routes of src/lib/api.ts.
@@ -38,11 +39,6 @@ test('NEXT_PUBLIC_USE_MOCKS=false: student and teacher chat functions return dem
   assert.equal(isMockDataEnabled(), false);
   const api = await import('../src/lib/api');
   requests.length = 0;
-  assert.ok((await api.getPerfilAlumno()).id);
-  assert.ok(await api.getResumenDashboardAlumno());
-  assert.ok((await api.getCalificacionesAlumno('2026', 'Todos los cursos')).cursos.length > 0);
-  assert.ok(await api.getAsistenciaAlumno('2026-10'));
-  assert.ok(await api.getHorarioAlumno());
   assert.ok((await api.getMaterialesAlumno('Todos los cursos', 'Todos los archivos')).materiales.length > 0);
   const docentes = await api.getMensajesDocentesAlumno();
   assert.ok(docentes.length > 0);
@@ -53,34 +49,51 @@ test('NEXT_PUBLIC_USE_MOCKS=false: student and teacher chat functions return dem
   assert.deepEqual(requests, []);
 });
 
-test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout always shows the notice', async () => {
+const studentSession = {
+  token: 'synthetic-token', role: 'ESTUDIANTE', status: 'authenticated', sessionValid: true, passwordChangeRequired: false,
+  login() {}, logout() {}, validateSession() {}, isSessionPhysicallyValid: () => true,
+} as unknown as React.ContextType<typeof AuthContext>;
+
+test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on the views still on demo data (not on /alumno, /alumno/horario, /alumno/asistencia or /alumno/calificaciones)', async () => {
   await recordHttpClient();
   const { default: AlumnoLayout } = await import('../src/app/alumno/layout');
   requests.length = 0;
+  // AuthGuard listens to pageshow on window.
+  const hadWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { localStorage: globalThis.localStorage, location: { href: 'http://localhost:3000/alumno/materiales' } }) });
   let r!: ReactTestRenderer;
   await act(async () => {
-    r = create(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/alumno/calificaciones">
-      <AlumnoLayout><p>Contenido</p></AlumnoLayout>
+    r = create(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/alumno/materiales">
+      <AuthContext.Provider value={studentSession}><AlumnoLayout><p>Contenido</p></AlumnoLayout></AuthContext.Provider>
     </PathnameContext.Provider></AppRouterContext.Provider>);
   });
+  await wait(50);
   try {
     assert.deepEqual(notices(r), [ALUMNO]);
     assert.match(text(r.root), /Contenido/);
-    assert.deepEqual(requests, []);
-  } finally { await act(async () => { r.unmount(); }); }
+    // The only request is the real student profile (GET /v1/student/me); it fails here, so the header says «Sin dato».
+    // The demo-data routes of src/lib/api.ts are never called.
+    // La campana del navbar consulta el contador de notificaciones (ruta real, FRONT #185).
+    assert.deepEqual(requests.filter(r => !r.endsWith('/v1/me/notifications')), ['axios /v1/student/me']);
+    assert.match(text(r.root), /Sin dato/);
+    assert.doesNotMatch(text(r.root), /Ana Torres/);
+  } finally {
+    await act(async () => { r.unmount(); });
+    if (hadWindow) Object.defineProperty(globalThis, 'window', hadWindow); else Reflect.deleteProperty(globalThis, 'window');
+  }
 });
 
 test('NEXT_PUBLIC_USE_MOCKS=false: a student view loads demo data without requests', async () => {
   await recordHttpClient();
-  const { default: VistaCalificacionesAlumno } = await import('../feature/alumno/vistas/calificaciones/vistaCalificacionesAlumno');
-  const { getCalificacionesAlumno } = await import('../src/lib/api');
-  const [course] = (await getCalificacionesAlumno()).cursos;
+  const { default: VistaMensajesAlumno } = await import('../feature/alumno/vistas/mensajes/vistaMensajesAlumno');
+  const { getMensajesDocentesAlumno } = await import('../src/lib/api');
+  const [contact] = await getMensajesDocentesAlumno();
   requests.length = 0;
   let r!: ReactTestRenderer;
-  await act(async () => { r = create(<AppRouterContext.Provider value={router}><VistaCalificacionesAlumno /></AppRouterContext.Provider>); });
+  await act(async () => { r = create(<AppRouterContext.Provider value={router}><VistaMensajesAlumno /></AppRouterContext.Provider>); });
   try {
-    await waitFor(() => text(r.root).includes(course.curso));
-    assert.ok(text(r.root).includes(course.curso));
+    await waitFor(() => text(r.root).includes(contact.nombre));
+    assert.ok(text(r.root).includes(contact.nombre));
     assert.doesNotMatch(text(r.root), /Error HTTP|No se pudo/);
     assert.deepEqual(requests, []);
   } finally { await act(async () => { r.unmount(); }); }

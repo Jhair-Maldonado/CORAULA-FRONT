@@ -1,11 +1,21 @@
-import type { AdminStudent, AdminStudentDetail, GuardianCreateValues, StudentCreateValues, StudentEditValues } from '@/types/adminStudent';
-import type { CreateStudentGuardianRequest, CreateStudentRequest, EnrollmentStatus, GuardianRelationship, GuardianSummaryResponse, StudentDetailResponse, StudentLevel, StudentStatus, StudentSummaryResponse, UpdateStudentRequest } from '@/types/studentApi';
+import type { AdminStudent, AdminStudentDetail, GuardianCreateValues, PrimaryGuardianCreateValues, StudentCreateValues, StudentEditValues } from '@/types/adminStudent';
+import type { CreateStudentGuardianRequest, CreateStudentPrimaryGuardianRequest, CreateStudentRequest, EnrollmentStatus, GuardianRelationship, GuardianSummaryResponse, StudentDetailResponse, StudentLevel, StudentStatus, StudentSummaryResponse, UpdateStudentRequest } from '@/types/studentApi';
 import { isIsoDate, localToday } from '@/services/admin/enrollmentsService';
 
 export const studentLevelLabels: Record<StudentLevel, string> = { PRIMARY: 'Primaria', SECONDARY: 'Secundaria' };
 export const studentStatusLabels: Record<StudentStatus, string> = {
   ACTIVE: 'Activo', SUSPENDED: 'Suspendido', DEACTIVATED: 'De baja', WITHDRAWN: 'Retirado', GRADUATED: 'Egresado',
 };
+export type StudentStatusTone = 'success' | 'warning' | 'neutral';
+
+/**
+ * Tono visual del chip de estado del alumno: Activo en verde, Suspendido en ámbar y el resto en neutro.
+ * El texto del chip (estadoLabel) siempre se muestra: el color nunca es el único canal (R7).
+ */
+export function studentStatusTone(status: StudentStatus): StudentStatusTone {
+  if (status === 'ACTIVE') return 'success';
+  return status === 'SUSPENDED' ? 'warning' : 'neutral';
+}
 const enrollmentLabels: Record<EnrollmentStatus, string> = { ACTIVE: 'Activa', WITHDRAWN: 'Retirada', COMPLETED: 'Finalizada' };
 export const guardianRelationshipLabels: Record<GuardianRelationship, string> = {
   FATHER: 'Padre', MOTHER: 'Madre', TUTOR: 'Tutor', GUARDIAN: 'Apoderado', OTHER: 'Otro',
@@ -27,9 +37,37 @@ export function toAdminStudent(student: StudentSummaryResponse): AdminStudent {
   };
 }
 
+const dateFormat = new Intl.DateTimeFormat('es-PE', { dateStyle: 'medium', timeZone: 'UTC' });
+
+/**
+ * Fecha LocalDate (`YYYY-MM-DD`) en formato legible es-PE (por ejemplo, «1 ene 2016»).
+ * Se formatea en UTC para que la zona horaria del navegador no mueva el día. Devuelve null si es nula o inválida.
+ */
+export function formatStudentDate(value: string | null): string | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const date = new Date(`${value}T00:00:00Z`);
+  // El viaje de ida y vuelta descarta fechas inexistentes (30 de febrero), que Date corrige en silencio.
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : dateFormat.format(date);
+}
+
+/**
+ * Etiqueta del aula del alumno, por ejemplo «3.° A · Primaria». Solo existe con matrícula activa;
+ * omite las partes que el servidor no envía y devuelve null si no queda ninguna.
+ */
+export function studentClassroomLabel(student: Pick<AdminStudent, 'tieneMatriculaActiva' | 'grade' | 'sectionName' | 'nivelLabel'>): string | null {
+  if (!student.tieneMatriculaActiva) return null;
+  const section = student.sectionName?.replace(/^secci[oó]n\s+/i, '').trim();
+  const classroom = [student.grade === null ? null : `${student.grade}.°`, section || null].filter(Boolean).join(' ');
+  return [classroom || null, student.nivelLabel].filter(Boolean).join(' · ') || null;
+}
+
+/** Detalle para el panel del administrador; conserva las fechas crudas (las usan el retiro y la edición) y añade las legibles. */
 export function toAdminStudentDetail(student: StudentDetailResponse): AdminStudentDetail {
-  return { ...toAdminStudent(student), personId: student.personId, phone: student.phone,
-    enrollmentDate: student.enrollmentDate, guardians: student.guardians };
+  const base = toAdminStudent(student);
+  return { ...base, personId: student.personId, phone: student.phone,
+    enrollmentDate: student.enrollmentDate, guardians: student.guardians,
+    birthDateLabel: formatStudentDate(student.birthDate), enrollmentDateLabel: formatStudentDate(student.enrollmentDate),
+    aulaLabel: studentClassroomLabel(base) };
 }
 
 export function toStudentEditValues(student: AdminStudentDetail): StudentEditValues {
@@ -69,9 +107,15 @@ export function studentEditValidation(values: StudentEditValues, original: Admin
 }
 
 export const studentCreateReason = 'Alta individual';
-export const emptyStudentCreateValues: StudentCreateValues = {
-  dni: '', firstNames: '', paternalLastName: '', maternalLastName: '', birthDate: '', phone: '',
+export const emptyPrimaryGuardianValues: PrimaryGuardianCreateValues = {
+  dni: '', firstNames: '', paternalLastName: '', maternalLastName: '', phone: '', relationship: '', email: '',
 };
+export const emptyStudentCreateValues: StudentCreateValues = {
+  dni: '', firstNames: '', paternalLastName: '', maternalLastName: '', birthDate: '', phone: '', primaryGuardian: emptyPrimaryGuardianValues,
+};
+export const maxGuardianEmailLength = 255;
+// Réplica de AccountEmailPolicy del backend (patrón y máximo de 255 caracteres).
+const emailPattern = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/;
 
 export function studentCreateValidation(values: StudentCreateValues): string | null {
   if (!/^\d{8}$/.test(values.dni.trim())) return 'El DNI debe tener exactamente 8 dígitos.';
@@ -82,15 +126,40 @@ export function studentCreateValidation(values: StudentCreateValues): string | n
   }
   if (!isIsoDate(values.birthDate)) return 'Ingresa una fecha de nacimiento válida.';
   if (values.birthDate > localToday()) return 'La fecha de nacimiento no puede ser futura.';
+  return primaryGuardianValidation(values.primaryGuardian);
+}
+
+// Límites de BACK #163 (PrimaryGuardianRequest): nombres y apellidos hasta 120, teléfono hasta 30, correo obligatorio hasta 255.
+export function primaryGuardianValidation(guardian: PrimaryGuardianCreateValues): string | null {
+  if (!/^\d{8}$/.test(guardian.dni.trim())) return 'Apoderado principal: el DNI debe tener exactamente 8 dígitos.';
+  if (!guardian.firstNames.trim() || !guardian.paternalLastName.trim()) return 'Apoderado principal: nombres y apellido paterno son obligatorios.';
+  const limits = { firstNames: 120, paternalLastName: 120, maternalLastName: 120, phone: 30 } as const;
+  for (const field of Object.keys(limits) as (keyof typeof limits)[]) {
+    if (guardian[field].trim().length > limits[field]) return 'Apoderado principal: nombres y apellidos admiten hasta 120 caracteres; el teléfono, hasta 30.';
+  }
+  if (!isGuardianRelationship(guardian.relationship)) return 'Apoderado principal: selecciona la relación con el alumno.';
+  const email = guardian.email.trim();
+  if (!email) return 'Apoderado principal: el correo es obligatorio; ahí se enviarán las credenciales.';
+  if (email.length > maxGuardianEmailLength || !emailPattern.test(email)) return 'Apoderado principal: ingresa un correo válido (hasta 255 caracteres).';
   return null;
 }
 
-// Empty optional fields travel as null; studentCode is never sent.
+// Los opcionales vacíos viajan como null; studentCode y el personId del apoderado nunca se envían.
 export function toCreateStudent(values: StudentCreateValues): CreateStudentRequest {
   return {
     dni: values.dni.trim(), firstNames: values.firstNames.trim(), paternalLastName: values.paternalLastName.trim(),
     maternalLastName: values.maternalLastName.trim() || null, birthDate: values.birthDate,
     phone: values.phone.trim() || null, reason: studentCreateReason,
+    primaryGuardian: toCreatePrimaryGuardian(values.primaryGuardian),
+  };
+}
+
+function toCreatePrimaryGuardian(guardian: PrimaryGuardianCreateValues): CreateStudentPrimaryGuardianRequest {
+  if (!isGuardianRelationship(guardian.relationship)) throw new Error('Relación de apoderado no válida.');
+  return {
+    dni: guardian.dni.trim(), firstNames: guardian.firstNames.trim(), paternalLastName: guardian.paternalLastName.trim(),
+    maternalLastName: guardian.maternalLastName.trim() || null, phone: guardian.phone.trim() || null,
+    relationship: guardian.relationship, email: guardian.email.trim().toLowerCase(),
   };
 }
 

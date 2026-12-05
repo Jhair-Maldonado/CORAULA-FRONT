@@ -19,12 +19,14 @@ import { ModalRecuperacionContrasena } from '../../../feature/login/component/mo
 
 import { authService } from '@/services/authService';
 import { AuthContext } from '@/contexts/AuthContext';
-import { postLoginPath } from '@/utils/authRoutes';
+import { isPortalUserRole, isStaffRole, postLoginPath } from '@/utils/authRoutes';
 import { isAxiosError } from 'axios';
+import { useAuthNotice } from '@/hooks/useAuthNotice';
 
 export default function StudentLoginPage() {
   const router = useRouter();
   const authContext = React.useContext(AuthContext);
+  const authNotice = useAuthNotice();
   
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -43,7 +45,7 @@ export default function StudentLoginPage() {
     try {
       const response = await authService.login(email, password);
       
-      if (response.role === 'ADMINISTRADOR' || response.role === 'DIRECTIVO' || response.role === 'DOCENTE') {
+      if (isStaffRole(response.role)) {
         setErrorMsg('Esta cuenta corresponde al portal institucional.');
         setTimeout(() => router.push('/login/security/administrador'), 2000);
         return;
@@ -51,7 +53,7 @@ export default function StudentLoginPage() {
       
       if (authContext) {
         authContext.login(response.token, response.role, response.passwordChangeRequired);
-        if (response.role === 'ESTUDIANTE' || response.role === 'APODERADO') {
+        if (isPortalUserRole(response.role)) {
           router.push(postLoginPath(response.role, response.passwordChangeRequired === true));
         }
       }
@@ -195,6 +197,12 @@ export default function StudentLoginPage() {
                     ¿Olvidaste tu contraseña?
                   </button>
                 </div>
+
+                {authNotice && (
+                  <div role="status" className="text-center bg-accent-soft text-ink text-xs py-2 px-3 rounded-xl border border-line font-medium">
+                    {authNotice}
+                  </div>
+                )}
 
                 {errorMsg && (
                   <div className="text-center bg-red-50 text-red-600 text-xs py-2 px-3 rounded-xl border border-red-100 font-medium">

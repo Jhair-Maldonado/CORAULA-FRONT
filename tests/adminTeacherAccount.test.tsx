@@ -8,6 +8,7 @@ import PerfilDelDocente from '../feature/admin/vistas/(academico)/docente/perfil
 import { AuthContext } from '../src/contexts/AuthContext';
 import { accountEmailError, teacherAccountErrorMessage, teachersService } from '../src/services/admin/teachersService';
 import httpClient from '../src/services/httpClient';
+import { sectionsService } from '../src/services/admin/sectionsService';
 import { toAdminTeacherDetail } from '../src/adapters/teacherAdapter';
 import type { TeacherAccountResponse, TeacherAccountStatusResponse, TeacherDetailResponse } from '../src/types/teacherApi';
 
@@ -37,6 +38,8 @@ async function view(options: ViewOptions,
   run: (h: { text: () => string; button: (label: string) => ReactTestInstance | undefined; click: (label: string) => Promise<void>;
     type: (value: string) => Promise<void>; submit: () => Promise<void>; change: (placeholder: string, value: string) => Promise<void> }) => Promise<void>) {
   const oldRead = teachersService.getById, oldCreate = teachersService.createAccount, oldUpdate = teachersService.update;
+  const oldSections = sectionsService.list;
+  sectionsService.list = async () => [];
   let persisted = options.teacher ?? detail();
   teachersService.getById = options.read ?? (async () => persisted);
   teachersService.createAccount = async (id, payload) => {
@@ -65,6 +68,7 @@ async function view(options: ViewOptions,
   } finally {
     if (renderer) await act(async () => { renderer.unmount(); });
     teachersService.getById = oldRead; teachersService.createAccount = oldCreate; teachersService.update = oldUpdate;
+    sectionsService.list = oldSections;
     if (oldSelf) Object.defineProperty(globalThis, 'self', oldSelf); else Reflect.deleteProperty(globalThis, 'self');
   }
 }
@@ -107,7 +111,7 @@ test('email validation mirrors the backend policy', () => {
 
 test('error messages are fixed Spanish texts and never echo the backend body', () => {
   const expected: Record<number, RegExp> = {
-    400: /DNI registrado/, 401: /sesión expiró/, 403: /No tienes autorización/, 404: /Docente no encontrado/,
+    400: /DNI registrado/, 401: /sesión expiró/, 403: /No tienes permiso para esta acción/, 404: /Docente no encontrado/,
     409: /en uso por otra cuenta/, 422: /inactivo/, 500: /servidor no pudo/,
   };
   for (const [status, pattern] of Object.entries(expected)) {
@@ -164,7 +168,8 @@ test('confirmation: cancel does not send; confirm sends once and shows the creat
 
     await act(async () => { pending.resolve(account(true)); });
     assert.equal(requests.length, 1);
-    assert.match(h.text(), /La contraseña inicial es el DNI del docente; pídele que la cambie\./);
+    assert.match(h.text(), /El docente recibe su acceso con «Restablecer contraseña»: se le enviará una contraseña temporal por correo\./);
+    assert.doesNotMatch(h.text(), /contraseña inicial es el DNI/);
     assert.match(h.text(), new RegExp(`Cuenta de acceso: ${email} · Cuenta activa`));
     assert.equal(h.button('Crear cuenta de acceso'), undefined);
   });
@@ -261,7 +266,7 @@ test('a failed re-read after creating the account can be retried', async () => {
   await view({ read, createAccount }, async h => {
     await h.click('Crear cuenta de acceso'); await h.type(email); await h.submit(); await h.click('Confirmar');
     assert.match(h.text(), /No se pudo actualizar el estado de la cuenta\./);
-    assert.match(h.text(), /La contraseña inicial es el DNI/);
+    assert.match(h.text(), /El docente recibe su acceso con «Restablecer contraseña»/);
     assert.doesNotMatch(h.text(), /PRIVATE/);
     await h.click('Actualizar estado');
     assert.equal(reads, 3);

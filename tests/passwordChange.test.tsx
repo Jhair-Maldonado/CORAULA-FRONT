@@ -48,6 +48,8 @@ interface Harness {
   renderer: ReactTestRenderer;
   session: () => Auth;
   navigations: Navigation[];
+  /** Argumentos de cada `window.location.replace`. */
+  replaced: string[];
   storage: Storage;
   requests: InternalAxiosRequestConfig[];
   rerenderAt: (pathname: string) => Promise<void>;
@@ -61,6 +63,7 @@ async function withApp(options: {
 }, run: (h: Harness) => Promise<void>) {
   const globals = ['window', 'localStorage', 'self'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   const values = new Map<string, string>();
+  const replaced: string[] = [];
   const storage: Storage = {
     get length() { return values.size; },
     clear: () => values.clear(),
@@ -75,7 +78,7 @@ async function withApp(options: {
   }
   const browser = Object.assign(new EventTarget(), {
     localStorage: storage,
-    location: { href: `http://localhost:3000${options.pathname}`, replace() {}, reload() {} },
+    location: { href: `http://localhost:3000${options.pathname}`, replace: (href: string) => { replaced.push(href); }, reload() {} },
   });
   Object.defineProperty(globalThis, 'window', { configurable: true, value: browser });
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
@@ -120,7 +123,7 @@ async function withApp(options: {
     await act(async () => { renderer = create(tree(options.pathname)); });
     const mounted = renderer!;
     await run({
-      renderer: mounted, session: () => captured.session!, navigations, storage, requests,
+      renderer: mounted, session: () => captured.session!, navigations, replaced, storage, requests,
       rerenderAt: async pathname => { await act(async () => { mounted.update(tree(pathname)); }); },
     });
   } finally {
@@ -232,7 +235,7 @@ for (const [role, portal] of roles) {
   });
 }
 
-test('global gate also covers routes without AuthGuard (alumno mock portal)', async () => {
+test('global gate sends an ESTUDIANTE with a temporary password to the change page', async () => {
   await withApp({ pathname: '/alumno', stored: { token: jwt('ESTUDIANTE', true), role: 'ESTUDIANTE' }, page: <Portal /> }, async h => {
     assert.ok(!renderedText(h.renderer.root).includes('contenido-del-portal'));
     assert.deepEqual(h.navigations, [{ method: 'replace', href: '/cambiar-contrasena' }]);
@@ -286,6 +289,23 @@ test('logout is available from the change screen', async () => {
     await act(async () => { button[0].props.onClick(); });
     assert.equal(h.storage.getItem('token'), null);
     assert.equal(h.session().status, 'unauthenticated');
+    assert.deepEqual(h.navigations, [], 'el cierre voluntario navega solo con window.location.replace');
+    assert.deepEqual(h.replaced, ['/']);
+  });
+});
+
+test('voluntary logout of staff from the change screen produces no router navigation', async () => {
+  await withApp({
+    pathname: '/cambiar-contrasena', stored: { token: jwt('DOCENTE', true), role: 'DOCENTE' }, page: <CambioContrasena />,
+    adapter: async config => ({ status: 204, data: null, config, statusText: 'No Content', headers: {} }),
+  }, async h => {
+    const button = h.renderer.root.findAll(node => node.type === 'button' && renderedText(node).includes('Cerrar sesión'));
+    await act(async () => { button[0].props.onClick(); });
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+    assert.equal(h.storage.getItem('token'), null);
+    assert.deepEqual(h.navigations, []);
+    assert.deepEqual(h.replaced, ['/']);
+    assert.equal(h.requests.length, 1);
   });
 });
 
@@ -417,7 +437,7 @@ for (const [name, status, data, headers, message] of failures) {
   });
 }
 
-test('change error INVALID_AUTHENTICATION (401) ends the session and leaves the screen', async () => {
+test('change error INVALID_AUTHENTICATION (401) ends the session and sends staff to the institutional login', async () => {
   await withApp({
     pathname: '/cambiar-contrasena',
     stored: { token: jwt('DOCENTE', true), role: 'DOCENTE' },
@@ -427,6 +447,19 @@ test('change error INVALID_AUTHENTICATION (401) ends the session and leaves the 
     await fillAndSubmit(h.renderer);
     assert.equal(h.storage.getItem('token'), null);
     assert.equal(h.session().status, 'unauthenticated');
+    assert.deepEqual(h.navigations, [{ method: 'replace', href: '/login/security/administrador' }]);
+  });
+});
+
+test('change error INVALID_AUTHENTICATION (401) sends a guardian to the home page', async () => {
+  await withApp({
+    pathname: '/cambiar-contrasena',
+    stored: { token: jwt('APODERADO', true), role: 'APODERADO' },
+    page: <CambioContrasena />,
+    adapter: async config => { throw httpError(config, 401, { error: 'Unauthorized', code: 'INVALID_AUTHENTICATION', message: 'x' }); },
+  }, async h => {
+    await fillAndSubmit(h.renderer);
+    assert.equal(h.storage.getItem('token'), null);
     assert.deepEqual(h.navigations, [{ method: 'replace', href: '/' }]);
   });
 });

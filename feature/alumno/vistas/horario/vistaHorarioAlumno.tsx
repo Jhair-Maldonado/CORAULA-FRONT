@@ -1,64 +1,47 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { getHorarioAlumno } from '@/lib/api';
-import { HorarioAlumnoData } from '@/types/alumno';
+import React from 'react';
 import { AlumnoHeader } from '@/components/alumno/AlumnoHeader';
 import { AlumnoFilterBar } from '@/components/alumno/AlumnoFilterBar';
+import { useStudentProfile } from '@/components/alumno/StudentProfileContext';
+import { StudentProfileGate } from '@/components/alumno/StudentProfileGate';
 import { CardSkeleton, TableSkeleton } from '@/components/ui/LoadingSkeleton';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { ErrorState } from '@/components/ui/ErrorState';
-import { Clock, MapPin, CheckSquare, Sparkles } from 'lucide-react';
+import { Clock, MapPin, Sparkles } from 'lucide-react';
+import { SCHOOL_DAYS, SCHOOL_DAY_SHORT } from '@/adapters/studentScheduleAdapter';
+import { useStudentSchedule } from '@/hooks/useStudentSchedule';
 
-export default function VistaHorarioAlumno() {
-  const [data, setData] = useState<HorarioAlumnoData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+const HEADER_CELL = 'p-2.5 text-[10px] font-bold text-muted uppercase tracking-wider text-center';
 
-  const [selectedSemana, setSelectedSemana] = useState('08 - 12 de Septiembre');
-  const [selectedPeriodo, setSelectedPeriodo] = useState('Segundo Semestre');
-
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const res = await getHorarioAlumno();
-      setData(res);
-    } catch (err: any) {
-      setError(err?.message || 'Error al cargar el horario escolar');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  // eslint-disable-next-line react-hooks/exhaustive-deps, react-hooks/set-state-in-effect
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  if (loading && !data) {
-    return (
-      <div className="space-y-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-8">
-            <TableSkeleton rows={5} />
-          </div>
-          <div className="lg:col-span-4">
-            <CardSkeleton />
-          </div>
-        </div>
+const ScheduleSkeleton = () => (
+  <div className="space-y-6">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <div className="lg:col-span-8">
+        <TableSkeleton rows={5} />
       </div>
-    );
+      <div className="lg:col-span-4">
+        <CardSkeleton />
+      </div>
+    </div>
+  </div>
+);
+
+/** `clock` es el reloj inyectable de las pruebas; en producción se usa la hora real. */
+interface StudentViewProps { clock?: () => Date }
+
+function ScheduleContent({ clock }: StudentViewProps) {
+  const { student, view } = useStudentProfile();
+  const { state, reload } = useStudentSchedule(student, { clock });
+  const periodName = student?.academicPeriodName ?? 'Sin dato';
+
+  if (state.status === 'loading') return <ScheduleSkeleton />;
+  if (state.status === 'error') {
+    return <ErrorState title="No pudimos cargar tu horario" message={state.message} onRetry={reload} />;
   }
 
-  if (error && !data) {
-    return (
-      <ErrorState
-        title="No pudimos cargar tu horario"
-        message={error}
-        onRetry={fetchData}
-      />
-    );
-  }
+  const { rows, shiftLabel, outlook, empty } = state.data;
+  const featured = outlook.featured;
 
   return (
     <div className="flex flex-col gap-6">
@@ -66,84 +49,64 @@ export default function VistaHorarioAlumno() {
       <AlumnoHeader
         eyebrow="Programación Académica"
         title="Horario Semanal de Clases"
-        subtitle={`Distribución horaria para ${data?.aula || '5to de Secundaria · Aula B-204'}`}
+        subtitle={`Distribución horaria para ${view.sectionLabel}`}
       />
 
       {/* Filter Bar */}
       <AlumnoFilterBar
-        filters={[
-          {
-            label: 'Semana Lectiva',
-            value: selectedSemana,
-            options: ['08 - 12 de Septiembre', '15 - 19 de Septiembre', '22 - 26 de Septiembre'],
-            onChange: setSelectedSemana
-          },
-          {
-            label: 'Periodo',
-            value: selectedPeriodo,
-            options: ['Segundo Semestre', 'Primer Semestre'],
-            onChange: setSelectedPeriodo
-          }
-        ]}
-        badgeText={data?.turno || 'Turno Mañana (08:00 - 14:00)'}
+        filters={[{ label: 'Periodo', value: periodName }]}
+        badgeText={shiftLabel ?? 'Sin horario'}
         badgeVariant="accent"
       />
 
+      {empty && (
+        <EmptyState
+          icon={<Clock className="w-7 h-7" />}
+          title="Tu sección aún no tiene horario publicado"
+          description="Cuando Secretaría publique el horario de tu sección, aparecerá aquí."
+        />
+      )}
+
       {/* Content Columns: Schedule Grid + Next Class Card */}
-      {data && (
+      {!empty && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
           {/* Main Table Card (8 cols) */}
-          <div className="lg:col-span-8 bg-white rounded-xl border border-[#E5E7EB] shadow-xs flex flex-col h-full">
-            <div className="p-4 border-b border-[#E5E7EB] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="lg:col-span-8 bg-white rounded-xl border border-line shadow-xs flex flex-col h-full">
+            <div className="p-4 border-b border-line flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h3 className="text-base font-bold text-[#111827]">
+                <h3 className="text-base font-bold text-ink">
                   Distribución de Bloques de Clase
                 </h3>
-                <p className="text-[11px] text-[#6B7280] font-medium mt-0.5">
-                  Horario oficial · {data.aula}
+                <p className="text-[11px] text-muted font-medium mt-0.5">
+                  Horario oficial · {view.sectionLabel}
                 </p>
               </div>
             </div>
 
             <div className="overflow-x-auto p-4 flex-1">
-              <div className="border border-[#E5E7EB] rounded-xl overflow-hidden h-full flex flex-col">
+              <div className="border border-line rounded-xl overflow-hidden h-full flex flex-col">
                 <table className="w-full text-left min-w-[500px] h-full flex-1">
                   <thead>
-                    <tr className="bg-slate-50 border-b border-[#E5E7EB]">
-                      <th className="p-2.5 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider w-20 text-center border-r border-[#E5E7EB]">Hora</th>
-                      <th className="p-2.5 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider text-center border-r border-[#E5E7EB]">Lun</th>
-                      <th className="p-2.5 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider text-center border-r border-[#E5E7EB]">Mar</th>
-                      <th className="p-2.5 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider text-center border-r border-[#E5E7EB]">Mié</th>
-                      <th className="p-2.5 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider text-center border-r border-[#E5E7EB]">Jue</th>
-                      <th className="p-2.5 text-[10px] font-bold text-[#6B7280] uppercase tracking-wider text-center">Vie</th>
+                    <tr className="bg-slate-50 border-b border-line">
+                      <th className={`${HEADER_CELL} w-20 border-r border-line`}>Hora</th>
+                      {SCHOOL_DAYS.map((day, i) => (
+                        <th key={day} className={`${HEADER_CELL} ${i < SCHOOL_DAYS.length - 1 ? 'border-r border-line' : ''}`}>{SCHOOL_DAY_SHORT[day]}</th>
+                      ))}
                     </tr>
                   </thead>
-                  <tbody className="text-[11px] font-medium text-[#111827]">
-                    {data.bloques.map((b, rIdx) => {
-                      if (b.esReceso) {
-                        return (
-                          <tr key={b.id} className="border-b border-[#E5E7EB] bg-[#FEF3C7]">
-                            <td className="p-3 text-[10px] font-bold text-[#6B7280] text-center border-r border-[#E5E7EB] bg-white">
-                              {b.horaInicio}
-                            </td>
-                            <td colSpan={5} className="p-3 text-center font-bold text-amber-700 tracking-widest border-y border-[#FDE68A]">
-                              RECESO ({parseInt(b.horaFin.split(':')[1]) - parseInt(b.horaInicio.split(':')[1]) || 30} MIN)
-                            </td>
-                          </tr>
-                        );
-                      }
-
+                  <tbody className="text-[11px] font-medium text-ink">
+                    {rows.map((row, rIdx) => {
                       // Alternar colores pastel por bloque
-                      const bgClass = rIdx % 2 === 0 ? 'bg-[#F0FDF4]/50' : 'bg-[#EFF6FF]/50';
+                      const bgClass = rIdx % 2 === 0 ? 'bg-green-50/50' : 'bg-blue-50/50';
 
                       return (
-                        <tr key={b.id} className={`border-b border-[#E5E7EB] h-20 ${bgClass}`}>
-                          <td className="p-2 text-[10px] font-bold text-[#6B7280] text-center border-r border-[#E5E7EB] bg-white">
-                            {b.horaInicio}
+                        <tr key={row.startTime} className={`border-b border-line h-20 ${bgClass}`}>
+                          <td className="p-2 text-[10px] font-bold text-muted text-center border-r border-line bg-white">
+                            {row.startTime}
                           </td>
-                          {[b.lunes, b.martes, b.miercoles, b.jueves, b.viernes].map((curso, cIdx) => (
-                            <td key={cIdx} className="p-2 text-center border-r border-[#E5E7EB] hover:bg-white hover:shadow-sm cursor-pointer transition-all">
-                              <span className="font-bold text-[#111827]">{curso}</span>
+                          {row.cells.map((courses, cIdx) => (
+                            <td key={cIdx} className="p-2 text-center border-r border-line hover:bg-white hover:shadow-sm transition-all">
+                              <span className="font-bold text-ink">{courses.length > 0 ? courses.join(' / ') : '—'}</span>
                             </td>
                           ))}
                         </tr>
@@ -156,73 +119,61 @@ export default function VistaHorarioAlumno() {
           </div>
 
           {/* Right Card: Next Class (4 cols) */}
-          <div className="lg:col-span-4 bg-white rounded-xl border border-[#E5E7EB] shadow-xs flex flex-col h-full overflow-hidden">
-            <div className="p-4 border-b border-[#E5E7EB] bg-slate-50 flex items-center justify-between">
-              <h4 className="text-sm font-bold text-[#111827]">Próxima Clase</h4>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-[#BE123C] bg-[#FFE4E6] px-2 py-0.5 rounded-full shadow-sm">
-                <Sparkles className="w-3 h-3" /> En curso
-              </span>
+          <div className="lg:col-span-4 bg-white rounded-xl border border-line shadow-xs flex flex-col h-full overflow-hidden">
+            <div className="p-4 border-b border-line bg-slate-50 flex items-center justify-between">
+              <h4 className="text-sm font-bold text-ink">Próxima Clase</h4>
+              {featured && (
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-accent bg-accent-soft px-2 py-0.5 rounded-full shadow-sm">
+                  <Sparkles className="w-3 h-3" /> {featured.badge}
+                </span>
+              )}
             </div>
 
             <div className="p-5 flex flex-col gap-5 flex-1 overflow-y-auto">
-              {/* Bloque en curso */}
-              <div className="bg-[#FFE4E6]/40 border border-[#FECDD3] rounded-xl p-4 flex flex-col gap-2 relative overflow-hidden">
-                <div className="absolute top-0 left-0 w-1 h-full bg-[#BE123C]" />
-                <span className="text-xl font-black text-[#BE123C] leading-none mb-1">
-                  {data.proximaClase.curso}
-                </span>
-                <span className="text-xs text-[#111827] font-bold">
-                  {data.proximaClase.docente}
-                </span>
-                <div className="flex flex-col gap-1.5 mt-1 text-[11px] font-medium text-[#6B7280]">
-                  <span className="flex items-center gap-2">
-                    <Clock className="w-4 h-4 text-[#BE123C]" />
-                    {data.proximaClase.horario}
+              {featured && (
+                <div className="bg-accent-soft/40 border border-rose-200 rounded-xl p-4 flex flex-col gap-2 relative overflow-hidden">
+                  <div className="absolute top-0 left-0 w-1 h-full bg-accent" />
+                  <span className="text-xl font-black text-accent leading-none mb-1">
+                    {featured.item.courseName}
                   </span>
-                  <span className="flex items-center gap-2">
-                    <MapPin className="w-4 h-4 text-[#BE123C]" />
-                    {data.proximaClase.aula}
+                  <span className="text-xs text-ink font-bold">
+                    {featured.item.teacherLabel}
                   </span>
+                  <div className="flex flex-col gap-1.5 mt-1 text-[11px] font-medium text-muted">
+                    <span className="flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-accent" />
+                      {featured.item.timeLabel}
+                    </span>
+                    {featured.item.classroom && (
+                      <span className="flex items-center gap-2">
+                        <MapPin className="w-4 h-4 text-accent" />
+                        {featured.item.classroom}
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
+              )}
 
-              <div>
-                <h5 className="text-[11px] font-bold text-[#111827] mb-2.5 flex items-center gap-1.5 uppercase tracking-wider">
-                  <CheckSquare className="w-4 h-4 text-[#6B7280]" />
-                  Materiales Requeridos:
-                </h5>
-                <ul className="flex flex-col gap-2 text-xs text-[#6B7280] font-medium bg-slate-50 p-3 rounded-lg border border-slate-100">
-                  {data.proximaClase.materialesRequeridos.map((mat, i) => (
-                    <li key={i} className="flex items-start gap-2">
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#BE123C] mt-1.5 shrink-0" />
-                      <span>{mat}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-
-              <div className="h-px w-full bg-[#E5E7EB]" />
+              <div className="h-px w-full bg-line" />
 
               {/* Siguientes Clases */}
               <div>
-                <h5 className="text-[11px] font-bold text-[#111827] mb-3 uppercase tracking-wider text-center">
+                <h5 className="text-[11px] font-bold text-ink mb-3 uppercase tracking-wider text-center">
                   Siguientes Clases
                 </h5>
                 <div className="flex flex-col gap-2">
-                  <div className="flex items-center justify-between p-2.5 rounded-lg border border-[#E5E7EB] hover:border-gray-300 transition-colors bg-white">
-                    <div className="flex flex-col">
-                      <span className="text-xs font-bold text-[#111827]">Comunicación</span>
-                      <span className="text-[10px] text-[#6B7280]">Prof. Elena Valdivia</span>
+                  {outlook.laterToday.length === 0 && (
+                    <p className="text-xs text-muted text-center py-2">No hay más clases hoy</p>
+                  )}
+                  {outlook.laterToday.map((item) => (
+                    <div key={item.key} className="flex items-center justify-between p-2.5 rounded-lg border border-line hover:border-gray-300 transition-colors bg-white">
+                      <div className="flex flex-col">
+                        <span className="text-xs font-bold text-ink">{item.courseName}</span>
+                        <span className="text-[10px] text-muted">{item.teacherLabel}</span>
+                      </div>
+                      <span className="text-[10px] font-bold text-ink bg-slate-100 px-2 py-1 rounded">{item.startTime}</span>
                     </div>
-                    <span className="text-[10px] font-bold text-[#111827] bg-slate-100 px-2 py-1 rounded">10:00 AM</span>
-                  </div>
-                  <div className="flex items-center justify-between p-2.5 rounded-lg border border-[#E5E7EB] hover:border-gray-300 transition-colors bg-white">
-                    <div className="flex flex-col">
-                      <span className="text-xs font-bold text-[#111827]">Ciencia y Tec.</span>
-                      <span className="text-[10px] text-[#6B7280]">Prof. Carlos Rivas</span>
-                    </div>
-                    <span className="text-[10px] font-bold text-[#111827] bg-slate-100 px-2 py-1 rounded">11:30 AM</span>
-                  </div>
+                  ))}
                 </div>
               </div>
 
@@ -231,5 +182,13 @@ export default function VistaHorarioAlumno() {
         </div>
       )}
     </div>
+  );
+}
+
+export default function VistaHorarioAlumno({ clock }: StudentViewProps = {}) {
+  return (
+    <StudentProfileGate loading={<ScheduleSkeleton />}>
+      <ScheduleContent clock={clock} />
+    </StudentProfileGate>
   );
 }

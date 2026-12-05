@@ -1,9 +1,12 @@
+import { FORBIDDEN_ACTION_MESSAGE } from '@/config/permissions';
 import { isAxiosError } from 'axios';
 import httpClient from '@/services/httpClient';
 import { contractErrorCode } from '@/services/admin/contractErrors';
 import type { AccountStateAction, AccountStateChangeResponse, AccountStateReasonCode, ChangeAccountStateRequest } from '@/types/staffAccountApi';
 
-// BACK #105: generic login-account state for DOCENTE and DIRECTIVO accounts, independent of teacher.active.
+// BACK #105: estado genérico de la cuenta de acceso, independiente de teacher.active.
+// TODO(backend): hoy solo acepta cuentas DIRECTIVO; para una cuenta DOCENTE responde 404 ACCOUNT_NOT_FOUND
+// (BACK #155, ADMIN-ESTADO-CUENTA-DOCENTE). Mientras tanto el 404 recarga los datos, como se maneja más abajo.
 // Wire details live here only, so a contract adjustment in the backend CONFIRMACIÓN touches this file.
 const transitions: Record<AccountStateAction, { path: string; from: boolean; to: boolean }> = {
   DEACTIVATE: { path: 'deactivate', from: true, to: false },
@@ -92,7 +95,7 @@ export function accountStateErrorMessage(error: unknown): string {
   switch (isAxiosError(error) ? error.response?.status : undefined) {
     case 400: return 'Revisa el motivo y la justificación (obligatoria, hasta 1000 caracteres).';
     case 401: return 'Tu sesión expiró. Vuelve a iniciar sesión.';
-    case 403: return 'Solo el Director puede cambiar el estado de una cuenta de acceso.';
+    case 403: return FORBIDDEN_ACTION_MESSAGE;
     case 404: return 'La cuenta ya no existe o no se puede gestionar. Se actualizaron los datos.';
     case 409: return 'El estado de la cuenta cambió y esta acción ya no está permitida. Se actualizaron los datos.';
     default: return 'No se pudo cambiar el estado de la cuenta. Intenta nuevamente.';

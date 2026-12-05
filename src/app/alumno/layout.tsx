@@ -5,13 +5,17 @@ import React from 'react';
 import { usePathname } from 'next/navigation';
 import { AlumnoSidebar } from '../../../layout/alumno/alumnoSidebar'; 
 import { AlumnoNavbar } from '../../../layout/alumno/alumnoNavbar'; 
-import { AlumnoSessionProvider } from '@/components/alumno/AlumnoSessionContext';
+import { AuthGuard } from '@/components/AuthGuard';
+import { StudentProfileProvider } from '@/components/alumno/StudentProfileContext';
 import { AvisoModuloSimulado } from '@/components/ui/AvisoModuloSimulado';
 import { Menu } from 'lucide-react';
 
+/** Rutas del portal que ya muestran datos reales (FRONT #171, #172, #173 y #174): sin aviso de «módulo en construcción». */
+const REAL_DATA_PATHS: readonly string[] = ['/alumno', '/alumno/horario', '/alumno/asistencia', '/alumno/calificaciones'];
+const hasRealData = (path: string | null): boolean => REAL_DATA_PATHS.includes((path ?? '').replace(/\/+$/, '') || '/');
+
 function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const isLoginPage = pathname === '/alumno/login';
 
   const getPageTitle = (path: string) => {
     if (path === '/alumno') return 'Panel General';
@@ -23,22 +27,13 @@ function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
     return 'Portal de Alumnos';
   };
 
-  // Si estamos en la página de login (/alumno/login), no mostrar sidebar ni topbar del dashboard
-  if (isLoginPage) {
-    return (
-      <main className="min-h-screen bg-[#F3F4F6] text-[#111827] antialiased flex flex-col justify-center">
-        {children}
-      </main>
-    );
-  }
-
   return (
-    <div className="flex h-screen w-full bg-[#F3F4F6] font-sans overflow-hidden text-[#111827]">
+    <div className="flex h-screen w-full bg-canvas font-sans overflow-hidden text-ink">
       {/* Sidebar (Siempre visible en desktop) */}
       <AlumnoSidebar />
 
       {/* Contenedor Principal con Scroll */}
-      <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden custom-scrollbar relative bg-[#F8FAFC]">
+      <div className="flex-1 flex flex-col h-full overflow-y-auto overflow-x-hidden custom-scrollbar relative bg-slate-50">
         {/* Top Header Bar */}
         <header className="sticky top-0 z-40 bg-white border-b border-line shadow-sm flex justify-center shrink-0">
           <div className="w-full max-w-[1600px] px-4 sm:px-6 h-16 flex items-center justify-between">
@@ -61,8 +56,8 @@ function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* Page Content */}
         <main className="flex-1 p-4 sm:p-6 w-full mx-auto pb-16 max-w-[1200px] flex flex-col">
-          {/* El portal del alumno aún no tiene backend: siempre usa datos de demostración (#121). */}
-          <AvisoModuloSimulado activo={true} />
+          {/* Inicio, horario, asistencia y calificaciones ya leen /v1/student/*; el aviso sigue en las vistas con datos de demostración: materiales (#52) y mensajes (#187). */}
+          <AvisoModuloSimulado activo={!hasRealData(pathname)} />
           {children}
         </main>
       </div>
@@ -72,8 +67,10 @@ function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
 
 export default function AlumnoLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AlumnoSessionProvider>
-      <AlumnoLayoutContent>{children}</AlumnoLayoutContent>
-    </AlumnoSessionProvider>
+    <AuthGuard allowedRoles={['ESTUDIANTE']}>
+      <StudentProfileProvider>
+        <AlumnoLayoutContent>{children}</AlumnoLayoutContent>
+      </StudentProfileProvider>
+    </AuthGuard>
   );
 }

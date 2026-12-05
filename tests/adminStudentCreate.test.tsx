@@ -20,8 +20,12 @@ import type { SectionResponse } from '../src/types/sectionApi';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 type Auth = NonNullable<React.ContextType<typeof AuthContext>>;
 
-const values = { dni: '12345678', firstNames: ' Ana ', paternalLastName: ' Sintética ', maternalLastName: ' ', birthDate: '2015-03-04', phone: '' };
-const wire: CreateStudentRequest = { dni: '12345678', firstNames: 'Ana', paternalLastName: 'Sintética', maternalLastName: null, birthDate: '2015-03-04', phone: null, reason: 'Alta individual' };
+const guardianValues = { dni: '87654321', firstNames: ' Rosa ', paternalLastName: ' Prueba ', maternalLastName: ' ', phone: '', relationship: 'MOTHER' as const, email: ' Rosa.Prueba@Example.com ' };
+const values = { dni: '12345678', firstNames: ' Ana ', paternalLastName: ' Sintética ', maternalLastName: ' ', birthDate: '2015-03-04', phone: '', primaryGuardian: guardianValues };
+const wire: CreateStudentRequest = {
+  dni: '12345678', firstNames: 'Ana', paternalLastName: 'Sintética', maternalLastName: null, birthDate: '2015-03-04', phone: null, reason: 'Alta individual',
+  primaryGuardian: { dni: '87654321', firstNames: 'Rosa', paternalLastName: 'Prueba', maternalLastName: null, phone: null, relationship: 'MOTHER', email: 'rosa.prueba@example.com' },
+};
 const created = (): StudentDetailResponse => ({
   studentId: 40, personId: 41, studentCode: null, dni: '12345678', firstNames: 'Ana', paternalLastName: 'Sintética',
   maternalLastName: null, birthDate: '2015-03-04', phone: null, studentStatus: 'ACTIVE', enrollmentId: null, enrollmentStatus: null,
@@ -69,7 +73,11 @@ async function view(role: Auth['role'], mocks: Mocks, run: (h: {
       renderer, text: () => text(renderer.root), lists: () => lists, button, change,
       click: async label => { const node = button(label); assert.ok(node, label); assert.equal(!!node.props.disabled, false); await act(async () => { node.props.onClick(); }); },
       submit: async () => { const form = renderer.root.findByProps({ role: 'dialog' }).findByType('form'); await act(async () => { form.props.onSubmit({ preventDefault() {} }); }); await flush(); },
-      fill: async () => { for (const [label, value] of [['DNI', values.dni], ['Nombres', values.firstNames], ['Apellido paterno', values.paternalLastName], ['Fecha de nacimiento', values.birthDate]]) await change(label, value); },
+      fill: async () => {
+        for (const [label, value] of [['DNI', values.dni], ['Nombres', values.firstNames], ['Apellido paterno', values.paternalLastName], ['Fecha de nacimiento', values.birthDate],
+          ['DNI del apoderado', guardianValues.dni], ['Nombres del apoderado', guardianValues.firstNames], ['Apellido paterno del apoderado', guardianValues.paternalLastName],
+          ['Relación con el alumno', guardianValues.relationship], ['Correo del apoderado', guardianValues.email]]) await change(label, value);
+      },
     });
   } finally {
     if (renderer) await act(async () => { renderer.unmount(); });
@@ -90,11 +98,23 @@ test('create validation: 8-digit DNI, required names, max lengths and non-future
   ]) assert.ok(studentCreateValidation({ ...emptyStudentCreateValues, ...values, ...bad }), JSON.stringify(bad));
 });
 
+test('primary guardian validation follows the backend limits: DNI, names, relationship and a required valid email', () => {
+  assert.equal(studentCreateValidation({ ...values, primaryGuardian: { ...guardianValues, firstNames: 'a'.repeat(120), paternalLastName: 'b'.repeat(120), maternalLastName: 'c'.repeat(120), phone: '9'.repeat(30), email: `${'e'.repeat(243)}@example.com` } }), null);
+  for (const bad of [
+    { dni: '' }, { dni: '1234567' }, { dni: '1234567a' }, { firstNames: ' ' }, { paternalLastName: '' }, { firstNames: 'a'.repeat(121) }, { maternalLastName: 'a'.repeat(121) },
+    { phone: '9'.repeat(31) }, { relationship: '' as const }, { email: '' }, { email: '   ' }, { email: 'sin-arroba' }, { email: 'a@b' }, { email: `${'e'.repeat(244)}@example.com` },
+  ]) assert.match(studentCreateValidation({ ...values, primaryGuardian: { ...guardianValues, ...bad } }) ?? '', /^Apoderado principal/, JSON.stringify(bad));
+});
+
 test('create body trims, nulls empty optionals, fixes the reason and never carries studentCode', () => {
   assert.equal(studentCreateReason, 'Alta individual');
   assert.deepEqual(toCreateStudent(values), wire);
   assert.equal('studentCode' in toCreateStudent(values), false);
   assert.deepEqual(toCreateStudent({ ...values, maternalLastName: ' Ruiz ', phone: ' 999 ' }), { ...wire, maternalLastName: 'Ruiz', phone: '999' });
+  assert.deepEqual(toCreateStudent({ ...values, primaryGuardian: { ...guardianValues, maternalLastName: ' Luna ', phone: ' 988 ' } }).primaryGuardian,
+    { ...wire.primaryGuardian, maternalLastName: 'Luna', phone: '988' });
+  // The guardian is always a new person: personId and authorizedPickup never travel.
+  for (const key of ['personId', 'authorizedPickup', 'primary']) assert.equal(key in toCreateStudent(values).primaryGuardian, false, key);
 });
 
 test('HTTP create whitelists the body and rejects responses that do not match a 201 for the same DNI', async () => {
@@ -106,7 +126,7 @@ test('HTTP create whitelists the body and rejects responses that do not match a 
     return { config, data: response, status, statusText: 'Created', headers: {} };
   };
   try {
-    assert.deepEqual(await studentsService.create({ ...wire, studentCode: 'X', extra: true } as CreateStudentRequest), created());
+    assert.deepEqual(await studentsService.create({ ...wire, studentCode: 'X', extra: true, primaryGuardian: { ...wire.primaryGuardian, personId: 9, authorizedPickup: false } } as CreateStudentRequest), created());
     status = 200; await assert.rejects(studentsService.create(wire)); status = 201;
     for (const bad of [{ ...created(), dni: '87654321' }, { ...created(), studentId: 0 }]) { response = bad; await assert.rejects(studentsService.create(wire)); }
   } finally { httpClient.defaults.adapter = original; }
@@ -117,8 +137,8 @@ test('create messages are own texts per status; no response, 5xx and unexpected 
     assert.doesNotMatch(studentCreateErrorMessage(httpError(status)), /PRIVATE/);
     assert.equal(isUncertainStudentCreate(httpError(status)), false);
   }
-  assert.match(studentCreateErrorMessage(httpError(409)), /DNI ya está registrado/);
-  assert.match(studentCreateErrorMessage(httpError(403)), /Solo el Director/);
+  assert.match(studentCreateErrorMessage(httpError(409)), /DNI del alumno o del apoderado, o el correo del apoderado, ya está en uso/);
+  assert.match(studentCreateErrorMessage(httpError(403)), /No tienes permiso para esta acción/);
   for (const error of [httpError(), httpError(500), httpError(503), new Error('mismatch')]) {
     assert.equal(isUncertainStudentCreate(error), true);
     assert.match(studentCreateErrorMessage(error), /Busca al alumno en el listado/);
@@ -187,7 +207,9 @@ test('uncertain creation shows guidance, refreshes the list and never retries au
 
 test('create shows the catalog text for a recognized code and keeps HTTP texts and uncertainty otherwise', async () => {
   assert.equal(studentCreateErrorMessage(httpError(409, 'STUDENT_CODE_EXHAUSTED')), 'No hay códigos de alumno disponibles. Contacta al administrador del sistema.');
-  assert.equal(studentCreateErrorMessage(httpError(409, 'DNI_ALREADY_EXISTS')), 'El DNI ya está registrado para otra persona.');
+  assert.equal(studentCreateErrorMessage(httpError(409, 'DNI_ALREADY_EXISTS')), 'El DNI ya está registrado. Puede ser el del alumno o el del apoderado; si el apoderado ya está registrado (por ejemplo, por un hermano), por ahora no se puede vincular desde el alta.');
+  // El correo duplicado del apoderado llega como 409 sin code (AccountEmailConflictException): el texto cubre DNI y correo.
+  assert.match(studentCreateErrorMessage(httpError(409, 'UNKNOWN_CODE')), /correo del apoderado, ya está en uso/);
   for (const code of ['STUDENT_PERSON_ALREADY_EXISTS', 'STUDENT_CODE_ALREADY_EXISTS']) assert.doesNotMatch(studentCreateErrorMessage(httpError(409, code)), /DNI/);
   for (const [status, code] of [[409, undefined], [409, 'UNKNOWN_CODE'], [409, 7], [409, null], [409, ''], [400, 'VALIDATION_ERROR'], [400, 'INVALID_REQUEST_BODY'], [400, 'DNI_ALREADY_EXISTS']] as const) {
     assert.equal(studentCreateErrorMessage(httpError(status, code)), studentCreateErrorMessage(httpError(status)), String(code));
@@ -196,7 +218,17 @@ test('create shows the catalog text for a recognized code and keeps HTTP texts a
     assert.equal(isUncertainStudentCreate(httpError(500, code)), true);
     assert.match(studentCreateErrorMessage(httpError(500, code)), /Busca al alumno en el listado/);
   }
-  assert.match(studentCreateErrorMessage(httpError(403, 'DNI_ALREADY_EXISTS')), /Solo el Director/);
+  assert.match(studentCreateErrorMessage(httpError(403, 'DNI_ALREADY_EXISTS')), /No tienes permiso para esta acción/);
+  // BACK #163: new codes of the individual registration; the 5xx with a credential code is certain (single transaction).
+  assert.match(studentCreateErrorMessage(httpError(400, 'INVALID_INSTITUTIONAL_CODE')), /código no es válido.*No se registró al alumno/);
+  assert.match(studentCreateErrorMessage(httpError(409, 'ACCOUNT_EMAIL_ALREADY_EXISTS')), /correo del apoderado principal ya pertenece a otra cuenta/);
+  assert.match(studentCreateErrorMessage(httpError(409, 'PRIMARY_GUARDIAN_EMAIL_REQUIRED')), /correo válido.*No se registró al alumno/);
+  for (const code of ['CREDENTIAL_DELIVERY_NOT_CONFIGURED', 'CREDENTIAL_KEY_UNAVAILABLE', 'CREDENTIAL_CIPHER_FAILED']) {
+    assert.equal(isUncertainStudentCreate(httpError(503, code)), false, code);
+    assert.match(studentCreateErrorMessage(httpError(503, code)), /envío de credenciales por correo no está disponible.*No se registró al alumno/);
+    assert.doesNotMatch(studentCreateErrorMessage(httpError(503, code)), /PRIVATE/);
+  }
+  assert.equal(isUncertainStudentCreate(httpError(503, 'ACCOUNT_DISABLED')), true);
   let creates = 0;
   await view('ADMINISTRADOR', { create: async () => { creates++; throw httpError(409, 'STUDENT_CODE_EXHAUSTED'); } }, async h => {
     await h.click('Nuevo alumno'); await h.fill(); await h.submit();

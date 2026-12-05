@@ -14,6 +14,7 @@ import {
   accountStateChangeReloads, accountStateErrorMessage, accountStateReasons, accountStateService, accountStateValidation, isUncertainAccountStateChange, toChangeAccountState,
 } from '../src/services/admin/accountStateService';
 import { teachersService } from '../src/services/admin/teachersService';
+import { sectionsService } from '../src/services/admin/sectionsService';
 import type { AccountStateAction, AccountStateChangeResponse, CreateStaffAccountResponse, StaffAccountSummary } from '../src/types/staffAccountApi';
 import type { TeacherDetailResponse } from '../src/types/teacherApi';
 
@@ -182,7 +183,7 @@ test('error messages are fixed texts and classify uncertain outcomes', () => {
   assert.doesNotMatch(staffCreateErrorMessage(httpError(409, 'PERSON_DNI_CONFLICT')), generic);
   assert.match(staffCreateErrorMessage(httpError(400, 'PERSON_DNI_CONFLICT')), /Revisa los datos/);
   assert.match(staffCreateErrorMessage(httpError(400, 'EMAIL_ALREADY_EXISTS')), /Revisa los datos/);
-  assert.match(accountStateErrorMessage(httpError(403)), /Solo el Director/);
+  assert.match(accountStateErrorMessage(httpError(403)), /No tienes permiso para esta acción/);
   assert.match(accountStateErrorMessage(httpError(404, 'ACCOUNT_NOT_FOUND')), /no existe o no se puede gestionar desde aquí/);
   assert.match(accountStateErrorMessage(httpError(404)), /ya no existe o no se puede gestionar/);
   assert.match(accountStateErrorMessage(httpError(409, 'ACCOUNT_STATE_CONFLICT')), /ya tenía ese estado/);
@@ -353,7 +354,8 @@ test('registering staff validates, asks for confirmation, sends the payload and 
   await withStaffMocks({}, async calls => {
     await mount(<VistaPersonal />, 'ADMINISTRADOR', async h => {
       await h.click('Registrar personal');
-      assert.match(text(h.dialog()!), /contraseña inicial será el DNI/);
+      assert.match(text(h.dialog()!), /no tiene contraseña inicial.*Restablecer contraseña/);
+      assert.doesNotMatch(text(h.dialog()!), /contraseña inicial será/);
       await h.submitDialog();
       assert.match(text(h.dialog()!), /8 dígitos/);
       await fillStaffForm(h);
@@ -417,6 +419,8 @@ const teacher = (account: TeacherDetailResponse['account']): TeacherDetailRespon
 async function withTeacher(initial: TeacherDetailResponse['account'], change: typeof accountStateService.change | undefined,
   run: (calls: { change: unknown[][]; update: number }) => Promise<void>) {
   const old = { getById: teachersService.getById, update: teachersService.update, change: accountStateService.change };
+  const oldSections = sectionsService.list;
+  sectionsService.list = async () => [];
   const calls = { change: [] as unknown[][], update: 0 };
   let persisted = teacher(initial);
   teachersService.getById = async () => persisted;
@@ -427,7 +431,7 @@ async function withTeacher(initial: TeacherDetailResponse['account'], change: ty
     persisted = teacher(persisted.account && { ...persisted.account, active: result.active });
     return result;
   };
-  try { await run(calls); } finally { Object.assign(teachersService, { getById: old.getById, update: old.update }); accountStateService.change = old.change; }
+  try { await run(calls); } finally { Object.assign(teachersService, { getById: old.getById, update: old.update }); accountStateService.change = old.change; sectionsService.list = oldSections; }
 }
 
 test('teacher profile: the teacher toggle states that it does not affect the account', async () => {

@@ -8,8 +8,10 @@ import { createMockStore, type MockStore } from './fixtures/shared';
 import { adminRoutes } from './fixtures/admin';
 import { docenteRoutes } from './fixtures/docente';
 import { apoderadoRoutes } from './fixtures/apoderado';
+import { alumnoRoutes } from './fixtures/alumno';
+import { notificationRoutes } from './fixtures/notifications';
 
-export const MOCK_ROUTES: readonly MockRoute[] = [...authRoutes, ...adminRoutes, ...docenteRoutes, ...apoderadoRoutes];
+export const MOCK_ROUTES: readonly MockRoute[] = [...authRoutes, ...adminRoutes, ...docenteRoutes, ...apoderadoRoutes, ...alumnoRoutes, ...notificationRoutes];
 export const DEFAULT_MOCK_LATENCY_MS = 300;
 
 interface CompiledRoute extends MockRoute { regex: RegExp; names: string[] }
@@ -23,6 +25,11 @@ function compile(route: MockRoute): CompiledRoute {
   return { ...route, regex: new RegExp(`^${source}$`), names };
 }
 
+/** Ruta de la tabla que atiende el método y la ruta (relativa a /api), o undefined. Pura: no ejecuta el handler. */
+export function findMockRoute(method: MockMethod, path: string, routes: readonly MockRoute[] = MOCK_ROUTES): MockRoute | undefined {
+  return routes.find(route => route.method === method && compile(route).regex.test(path));
+}
+
 /** Ruta relativa a /api: acepta '/v1/...' o una URL absoluta del backend. */
 function requestPath(config: InternalAxiosRequestConfig): { path: string; query: Record<string, string> } {
   const url = new URL(config.url ?? '', 'http://mock.local');
@@ -33,6 +40,15 @@ function requestPath(config: InternalAxiosRequestConfig): { path: string; query:
     if (value !== undefined && value !== null) query[key] = String(value);
   }
   return { path, query };
+}
+
+function requestHeaders(config: InternalAxiosRequestConfig): Record<string, string> {
+  const headers: Record<string, string> = {};
+  for (const [name, value] of Object.entries(AxiosHeaders.from(config.headers ?? {}).toJSON())) {
+    if (typeof value === 'string' || typeof value === 'number') headers[name.toLowerCase()] = String(value);
+    else if (Array.isArray(value)) headers[name.toLowerCase()] = value.join(', ');
+  }
+  return headers;
 }
 
 function parseBody(data: unknown): unknown {
@@ -68,7 +84,7 @@ function resolveMockReply(config: InternalAxiosRequestConfig, store: MockStore, 
       if (!route.roles.includes(session.role)) return fail(403, 'No tienes permiso para este recurso.');
     }
     const params = Object.fromEntries(route.names.map((name, i) => [name, decodeURIComponent(match[i + 1])]));
-    return route.handler({ method, path, params, query, body: parseBody(config.data), session, store });
+    return route.handler({ method, path, params, query, body: parseBody(config.data), headers: requestHeaders(config), session, store });
   }
   warn(`[CORAULA MOCK] Ruta sin mock: ${method} ${path}`);
   return fail(501, `La ruta ${method} ${path} no tiene datos simulados.`, 'MOCK_NOT_IMPLEMENTED');

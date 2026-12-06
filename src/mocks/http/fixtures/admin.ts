@@ -310,6 +310,8 @@ function assistanceAccount(store: MockStore, userId: number | null): { active: b
   const staff = store.staff.find(a => a.userId === userId);
   if (staff) return { active: staff.active, email: staff.email, hasPerson: staff.personId !== null };
   const teacher = store.teachers.find(t => t.email && teacherUserId(t.id) === userId);
+  const guardian = userId === null || teacher ? undefined : store.students.flatMap(s => s.guardians).find(g => g.accountUserId === userId);
+  if (guardian?.accountEmail) return { active: true, email: guardian.accountEmail, hasPerson: true };
   return teacher ? { active: teacher.accountActive, email: teacher.email!, hasPerson: true } : null;
 }
 
@@ -590,7 +592,7 @@ const academicRoutes: MockRoute[] = [
         guardianId: store.nextId(), personId: store.nextId(), dni: b.dni, firstNames: b.firstNames.trim(), paternalLastName: b.paternalLastName.trim(),
         maternalLastName: typeof b.maternalLastName === 'string' && b.maternalLastName.trim() ? b.maternalLastName.trim() : null,
         phone: typeof b.phone === 'string' && b.phone.trim() ? b.phone.trim() : null, relationship: b.relationship as GuardianSummaryResponse['relationship'],
-        primary: b.primary, authorizedPickup: b.authorizedPickup, active: true,
+        primary: b.primary, authorizedPickup: b.authorizedPickup, active: true, accountUserId: null, accountEmail: null,
       };
       student.guardians.push(guardian);
       return ok(guardian, 201);
@@ -913,7 +915,7 @@ export const adminRoutes: MockRoute[] = [
           guardianId: store.nextId(), personId: store.nextId(), dni: g.dni, firstNames: g.firstNames.trim(), paternalLastName: g.paternalLastName.trim(),
           maternalLastName: typeof g.maternalLastName === 'string' && g.maternalLastName.trim() ? g.maternalLastName.trim() : null,
           phone: typeof g.phone === 'string' && g.phone.trim() ? g.phone.trim() : null, relationship: g.relationship as GuardianSummaryResponse['relationship'],
-          primary: true, authorizedPickup: true, active: true,
+          primary: true, authorizedPickup: true, active: true, accountUserId: null, accountEmail: null,
         }],
       };
       store.students.push(created);

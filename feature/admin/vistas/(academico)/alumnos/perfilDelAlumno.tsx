@@ -14,6 +14,7 @@ import EnrollStudentForm from './components/EnrollStudentForm';
 import AddGuardianDialog from './components/AddGuardianDialog';
 import StudentStateDialog from './components/StudentStateDialog';
 import ResendCredentialsDialog from './components/ResendCredentialsDialog';
+import AccountAssistanceDialog from '../../(sistema)/personal/AccountAssistanceDialog';
 import { useAccountAssistance } from '@/hooks/useAccountAssistance';
 import { availableStudentStateActions, studentStateActionLabels, studentStateChangeReloads, studentStateErrorMessage, studentStateService, studentStateSuccessMessage } from '@/services/admin/studentStateService';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -71,6 +72,10 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
   const [resending, setResending] = useState(false);
   const [resendNotice, setResendNotice] = useState('');
   const [resendFailure, setResendFailure] = useState('');
+  // Restablecimiento de la contraseña de la cuenta de un apoderado (userId y correo salen del detalle del alumno).
+  const [resetTarget, setResetTarget] = useState<{ userId: number; email: string; name: string } | null>(null);
+  const [resetNotice, setResetNotice] = useState('');
+  const [resetFailure, setResetFailure] = useState('');
   const assistance = useAccountAssistance();
   const mutation = useRef(false);
   const target = useRef<number | null>(null);
@@ -81,6 +86,7 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
   const canChangeState = useCan('student.changeState');
   const canAddGuardian = useCan('guardian.create');
   const canResend = useCan('student.credentials.resend');
+  const canResetPassword = useCan('account.passwordReset');
   const loading = result?.revision !== revision;
   const student = loading ? undefined : result?.student;
   // Own permission (enrollment.create); a previously withdrawn enrollment does not block a new one.
@@ -228,6 +234,15 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
     if (outcome.reload) { setResending(false); setResendNotice(''); setResendFailure(outcome.message); setRevision(n => n + 1); }
   }
 
+  // Un solo POST sin reintentos automáticos; la contraseña temporal viaja solo por correo y nunca se muestra.
+  async function resetGuardianPassword(reason: string) {
+    if (!resetTarget || !canResetPassword || mutation.current) return;
+    const outcome = await assistance.run('reset', { id: resetTarget.userId, reason, email: resetTarget.email });
+    if (!outcome) return;
+    if (outcome.ok) { setResetTarget(null); setResetFailure(''); setResetNotice(outcome.message); return; }
+    if (outcome.reload) { setResetTarget(null); setResetNotice(''); setResetFailure(outcome.message); setRevision(n => n + 1); }
+  }
+
   const notice = 'rounded-xl p-3 bg-success text-success-ink text-sm';
   // El principal va primero; el orden relativo del resto se conserva.
   const guardians = student ? [...student.guardians].sort((a, b) => Number(b.primary) - Number(a.primary)) : [];
@@ -250,6 +265,8 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
         {stateNotice && <p role="status" className={notice}>{stateNotice}</p>}
         {resendFailure && <Failure message={resendFailure} />}
         {resendNotice && <p role="status" className={notice}>{resendNotice}</p>}
+        {resetFailure && <Failure message={resetFailure} />}
+        {resetNotice && <p role="status" className={notice}>{resetNotice}</p>}
         {refreshRequired && !withdrawBusy && canWithdraw && <button className={secondaryButtonClass} onClick={() => void refreshWithdrawal()}>Actualizar matrícula</button>}
         {loading && <div role="status" className="bg-white rounded-2xl border border-line p-6 shadow-sm text-sm text-muted flex items-center gap-2"><Clock01Icon size={18} aria-hidden="true" className="text-accent" />Cargando alumno...</div>}
         {!loading && result?.error && <div role="alert" className="bg-accent-soft/60 rounded-2xl border border-accent-soft p-6 shadow-sm">
@@ -337,6 +354,15 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
                       <span className="px-2 py-0.5 rounded-lg bg-white border border-line text-ink">{guardian.authorizedPickup ? 'Autorizado para recoger' : 'No autorizado para recoger'}</span>
                       <span className={`px-2 py-0.5 rounded-lg border ${guardian.active ? 'bg-success text-success-ink border-success' : 'bg-neutral text-muted border-line'}`}>{guardian.active ? 'Activo' : 'Inactivo'}</span>
                     </div>
+                    {canResetPassword && guardian.active && guardian.accountUserId !== null && guardian.accountEmail !== null && <div>
+                      <button type="button" className={secondaryButtonClass}
+                        disabled={withdrawBusy || withdrawing || refreshRequired || editing || enrolling || enrollBusy || guardianLocked || stateLocked || resending || resetTarget !== null || assistance.busy} onClick={() => {
+                          if (mutation.current || verification.current || guardian.accountUserId === null || guardian.accountEmail === null) return;
+                          setSaved(false); setEnrollNotice(''); setWithdrawNotice(''); setWithdrawError(''); setGuardianNotice(''); setGuardianError('');
+                          setStateNotice(''); setStateError(''); setResendNotice(''); setResendFailure(''); setResetNotice(''); setResetFailure(''); assistance.clearError();
+                          setResetTarget({ userId: guardian.accountUserId, email: guardian.accountEmail, name: studentFullName(guardian) });
+                        }}>Restablecer contraseña</button>
+                    </div>}
                   </article>)}
                 </div>
                 {canAddGuardian && <button className={`${primaryButtonClass} mt-4`} disabled={withdrawBusy || withdrawing || refreshRequired || editing || enrolling || enrollBusy || guardianLocked || stateLocked} onClick={() => {
@@ -353,6 +379,8 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
             onCancel={() => { if (!mutation.current) { setStateAction(null); setStateError(''); } }} onConfirm={request => void changeState(request)} />}
           {resending && canResend && <ResendCredentialsDialog studentName={student.nombreCompleto} guardianName={primaryGuardian ? studentFullName(primaryGuardian) : null}
             busy={assistance.busy} error={assistance.error} onCancel={() => { if (!assistance.busy) setResending(false); }} onConfirm={() => void resendCredentials()} />}
+          {resetTarget && canResetPassword && <AccountAssistanceDialog kind="reset" name={resetTarget.name} email={resetTarget.email}
+            busy={assistance.busy} error={assistance.error} onCancel={() => { if (!assistance.busy) setResetTarget(null); }} onConfirm={reason => void resetGuardianPassword(reason)} />}
           {addingGuardian && canAddGuardian && <AddGuardianDialog name={student.nombreCompleto} guardians={student.guardians} busy={guardianBusy} error={guardianError}
             onCancel={() => { if (!mutation.current) { setAddingGuardian(false); setGuardianError(''); } }} onConfirm={request => void addGuardian(request)} />}
           {enrolling && canEnroll && <SectionDialog title="Matricular en sección" busy={enrollBusy} onClose={() => { setEnrolling(false); setRevision(n => n + 1); }}>

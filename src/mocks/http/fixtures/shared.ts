@@ -188,9 +188,20 @@ const SECTION_COURSES: MockSectionCourse[] = [
   { id: 305, sectionId: 12, courseId: 105, teacherId: null, active: true, scheduleId: 405, startTime: '09:45', endTime: '11:15', classroom: null },
 ];
 
+/** userId de la cuenta de padre@demo.local; la usa el restablecimiento de contraseña del mock. */
+export const MOCK_GUARDIAN_USER_ID = 970;
+
 const PADRE: GuardianSummaryResponse = {
   guardianId: 801, personId: 951, dni: '41000001', firstNames: 'Elena', paternalLastName: 'Arias', maternalLastName: 'Demo',
   phone: '900000101', relationship: 'MOTHER', primary: true, authorizedPickup: true, active: true,
+  accountUserId: MOCK_GUARDIAN_USER_ID, accountEmail: 'padre@demo.local',
+};
+
+/** Apoderado sin cuenta de acceso: en el detalle del alumno `accountUserId` y `accountEmail` llegan en `null`. */
+const TIO_SIN_CUENTA: GuardianSummaryResponse = {
+  guardianId: 802, personId: 952, dni: '41000002', firstNames: 'Hugo', paternalLastName: 'Arias', maternalLastName: 'Demo',
+  phone: '900000102', relationship: 'OTHER', primary: false, authorizedPickup: false, active: true,
+  accountUserId: null, accountEmail: null,
 };
 
 function student(
@@ -258,7 +269,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
   let id = 10_000;
   const nextId = () => ++id;
   const students = [
-    student(57, 'Ana', 'Arias', 10, 501, [PADRE], '2026-02-20', '900000157'),
+    student(57, 'Ana', 'Arias', 10, 501, [PADRE, TIO_SIN_CUENTA], '2026-02-20', '900000157'),
     student(58, 'Luis', 'Arias', 12, 502, [PADRE]),
     student(59, 'María', 'Torres', 10, 503),
     student(60, 'Jorge', 'Salas', 10, 504),

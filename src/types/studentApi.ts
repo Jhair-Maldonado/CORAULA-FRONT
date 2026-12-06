@@ -35,6 +35,12 @@ export interface GuardianSummaryResponse {
   primary: boolean;
   authorizedPickup: boolean;
   active: boolean;
+  /**
+   * Cuenta de acceso de la persona del apoderado (BACK PR #192). Solo el GET del detalle del alumno la rellena;
+   * es `null` si la persona no tiene cuenta y también en la respuesta del POST de vínculo.
+   */
+  accountUserId: number | null;
+  accountEmail: string | null;
 }
 
 export interface StudentDetailResponse extends StudentSummaryResponse {

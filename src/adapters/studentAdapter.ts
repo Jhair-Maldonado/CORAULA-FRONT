@@ -61,11 +61,24 @@ export function studentClassroomLabel(student: Pick<AdminStudent, 'tieneMatricul
   return [classroom || null, student.nivelLabel].filter(Boolean).join(' · ') || null;
 }
 
+/**
+ * Normaliza los campos de cuenta del apoderado (BACK PR #192): un entero positivo y un correo no vacío, o `null`.
+ * Un campo ausente (backend anterior, POST de vínculo) o de tipo inválido cuenta como `null`.
+ */
+export function toGuardianSummary(guardian: GuardianSummaryResponse): GuardianSummaryResponse {
+  const { accountUserId, accountEmail } = guardian as Partial<Record<'accountUserId' | 'accountEmail', unknown>>;
+  return {
+    ...guardian,
+    accountUserId: typeof accountUserId === 'number' && Number.isSafeInteger(accountUserId) && accountUserId > 0 ? accountUserId : null,
+    accountEmail: typeof accountEmail === 'string' && accountEmail.trim() ? accountEmail : null,
+  };
+}
+
 /** Detalle para el panel del administrador; conserva las fechas crudas (las usan el retiro y la edición) y añade las legibles. */
 export function toAdminStudentDetail(student: StudentDetailResponse): AdminStudentDetail {
   const base = toAdminStudent(student);
   return { ...base, personId: student.personId, phone: student.phone,
-    enrollmentDate: student.enrollmentDate, guardians: student.guardians,
+    enrollmentDate: student.enrollmentDate, guardians: student.guardians.map(toGuardianSummary),
     birthDateLabel: formatStudentDate(student.birthDate), enrollmentDateLabel: formatStudentDate(student.enrollmentDate),
     aulaLabel: studentClassroomLabel(base) };
 }

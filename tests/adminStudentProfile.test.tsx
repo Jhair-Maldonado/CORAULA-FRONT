@@ -16,7 +16,7 @@ type Auth = NonNullable<React.ContextType<typeof AuthContext>>;
 
 const guardian = (patch: Partial<GuardianSummaryResponse> = {}): GuardianSummaryResponse => ({
   guardianId: 90, personId: 91, dni: '41000099', firstNames: 'Rosa', paternalLastName: 'Sintética', maternalLastName: null, phone: '900000199',
-  relationship: 'MOTHER', primary: true, authorizedPickup: true, active: true, ...patch,
+  relationship: 'MOTHER', primary: true, authorizedPickup: true, active: true, accountUserId: null, accountEmail: null, ...patch,
 });
 const detail = (patch: Partial<StudentDetailResponse> = {}): StudentDetailResponse => ({
   studentId: 1, personId: 1, studentCode: 'TEST-1', dni: '70000001', firstNames: 'Alumno', paternalLastName: 'Sintético',

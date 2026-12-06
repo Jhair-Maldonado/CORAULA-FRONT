@@ -28,7 +28,7 @@ test('el lector de la matriz rechaza formatos desconocidos', () => {
   assert.throws(() => parseMatriz('version: 1\nroles: [ADMINISTRADOR]\nextra: 1\n'), /desconocida/);
   assert.throws(() => parseMatriz('version: 1\nroles: [ADMINISTRADOR]\nendpoints:\n  - metodo: GET\n    ruta: /x\n    roles: [OTRO]\n'), /Rol fuera/);
   assert.throws(() => parseMatriz('version: 1\nroles: [ADMINISTRADOR]\nendpoints:\n  - metodo: GET\n    ruta: /x\n    roles: [ADMINISTRADOR]\n'), /Solo 1 entradas/);
-  assert.ok(matriz.endpoints.length >= 130);
+  assert.ok(matriz.endpoints.length >= 175);
 });
 
 test('el lector de la matriz acepta fin de línea CRLF', () => {
@@ -138,9 +138,9 @@ function renderSidebar(session: Auth): string[] {
 test('la barra lateral muestra solo los ítems permitidos a cada rol', () => {
   const admin = sidebarLabels(auth('ADMINISTRADOR')).join('|');
   const directivo = sidebarLabels(auth('DIRECTIVO')).join('|');
-  for (const item of ['Periodos', 'Justificaciones', 'Personal', 'Auditoría']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
+  for (const item of ['Periodos', 'Justificaciones', 'Incidencias', 'Personal', 'Auditoría']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
   for (const item of ['Periodos', 'Justificaciones']) assert.match(directivo, new RegExp(item), `DIRECTIVO ve ${item}`);
-  assert.doesNotMatch(directivo, /Personal|Auditoría/);
+  assert.doesNotMatch(directivo, /Personal|Auditoría|Incidencias/);
   assert.match(directivo, /Dashboard/);
   assert.doesNotMatch(sidebarLabels(auth('ADMINISTRADOR', { sessionValid: false })).join('|'), /Personal/);
 });

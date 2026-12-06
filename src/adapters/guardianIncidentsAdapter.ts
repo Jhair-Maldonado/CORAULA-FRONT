@@ -11,7 +11,7 @@ export type { GuardianIncidentSeverityFilter };
 /** Filtros en el orden en que se ofrecen. */
 export const INCIDENT_SEVERITY_FILTERS: readonly GuardianIncidentSeverityFilter[] = ['TODAS', 'LEVE', 'MODERADA', 'GRAVE'];
 
-interface SeverityStyle {
+export interface SeverityStyle {
   label: string;
   /** Insignia: fondo, texto y borde con tokens de globals.css. */
   badgeClassName: string;
@@ -19,7 +19,7 @@ interface SeverityStyle {
   borderClassName: string;
 }
 
-const SEVERITY_STYLE: Record<GuardianIncidentSeverity, SeverityStyle> = {
+export const SEVERITY_STYLE: Record<GuardianIncidentSeverity, SeverityStyle> = {
   LEVE: { label: 'Leve', badgeClassName: 'bg-success text-success-ink border-success-ink/30', borderClassName: 'border-l-success-ink' },
   MODERADA: { label: 'Moderada', badgeClassName: 'bg-white text-warning-ink border-warning-ink/30', borderClassName: 'border-l-warning-ink' },
   GRAVE: { label: 'Grave', badgeClassName: 'bg-accent-soft text-accent border-accent/30', borderClassName: 'border-l-accent' },

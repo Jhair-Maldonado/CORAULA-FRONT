@@ -887,3 +887,17 @@ test('asistencia (#169): justificationStatus es null sin falta ni tardanza y el 
   const today = (await api.get('/v1/management/section-courses/301/attendance', { ...auth, params: { date: '2026-11-02' } })).data;
   assert.ok(today.sessions[0].students.every((s: { status: unknown; justificationStatus: unknown }) => s.status === null && s.justificationStatus === null));
 });
+
+// ---------- #209: bandeja de incidencias de la Dirección (solo ADMINISTRADOR) ----------
+
+test('roles: las incidencias de gestión responden 403 a DIRECTIVO y DOCENTE y 200 al ADMINISTRADOR', async () => {
+  const api = client(fresh());
+  const header = async (email: string) => ({ headers: { Authorization: `Bearer ${(await loginAs(api, email)).token}` } });
+  const admin = await header('admin@demo.local');
+  for (const email of ['secretaria@demo.local', 'docente@demo.local']) {
+    const other = await header(email);
+    assert.equal(await status(api.get('/v1/management/incidents', other)), 403, `${email} lista`);
+    assert.equal(await status(api.get('/v1/management/incidents/1', other)), 403, `${email} detalle`);
+  }
+  assert.equal((await api.get('/v1/management/incidents', admin)).status, 200);
+});

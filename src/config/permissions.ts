@@ -33,6 +33,8 @@ export const ACTION_ROLES = {
   /** Alertas de seguridad (FRONT #186): consultarlas y registrar su revisión, solo ADMINISTRADOR. */
   'securityAlert.read': [A],
   'securityAlert.review': [A],
+  /** Bandeja de incidencias de la Dirección (FRONT #209): lista y detalle, solo ADMINISTRADOR. */
+  'incident.read': [A],
   'student.create': [A],
   'enrollment.withdraw': [A],
   'enrollment.create': [A],
@@ -94,6 +96,7 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'audit.read': [ep('GET', '/audit'), ep('GET', '/audit/{id}')],
   'securityAlert.read': [ep('GET', '/security-alerts')],
   'securityAlert.review': [ep('POST', '/security-alerts/{id}/review')],
+  'incident.read': [ep('GET', '/incidents'), ep('GET', '/incidents/{id}')],
   'student.create': [ep('POST', '/students')],
   'enrollment.withdraw': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/withdraw')],
   'enrollment.create': [ep('POST', '/students/{studentId}/enrollments')],

@@ -20,7 +20,7 @@ const values: GuardianCreateValues = { dni: ' 87654321 ', firstNames: ' Rosa ', 
 const wire: CreateStudentGuardianRequest = { dni: '87654321', firstNames: 'Rosa', paternalLastName: 'Sintética', maternalLastName: null, phone: null, relationship: 'MOTHER', primary: false, authorizedPickup: true, reason: 'Alta de apoderado' };
 const guardian = (patch: Partial<GuardianSummaryResponse> = {}): GuardianSummaryResponse => ({
   guardianId: 90, personId: 91, dni: '87654321', firstNames: 'Rosa', paternalLastName: 'Sintética', maternalLastName: null, phone: null,
-  relationship: 'MOTHER', primary: false, authorizedPickup: true, active: true, ...patch,
+  relationship: 'MOTHER', primary: false, authorizedPickup: true, active: true, accountUserId: null, accountEmail: null, ...patch,
 });
 const detail = (guardians: GuardianSummaryResponse[] = [], id = 1, active = true): StudentDetailResponse => ({
   studentId: id, personId: id, studentCode: 'TEST-' + id, dni: null, firstNames: 'Alumno ' + id, paternalLastName: 'Sintético',

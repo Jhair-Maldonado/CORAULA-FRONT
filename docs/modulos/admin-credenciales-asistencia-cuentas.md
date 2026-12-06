@@ -69,3 +69,9 @@ temporal viaja solo por correo.
 - [ ] Mostrar «Desbloquear» a nivel de alumno/apoderado cuando el detalle exponga `userId` (backend) (issue por crear).
 - [ ] Indicador de bloqueo de cuenta para ocultar «Desbloquear» cuando no aplique (backend) (issue por crear).
 - [ ] El texto de errores 400/409 de la importación sin `code` aún usa el `message` del backend (comportamiento previo; un 5xx ya no) (issue por crear).
+
+## Restablecer la contraseña del apoderado desde el perfil del alumno
+
+- Cada tarjeta de apoderado activo con `accountUserId` y `accountEmail` (BACK PR #192; solo los rellena el `GET` del detalle del alumno) muestra «Restablecer contraseña» con `account.passwordReset` (solo ADMINISTRADOR).
+- Reutiliza `AccountAssistanceDialog` (kind `reset`) y `POST /v1/management/accounts/{userId}/password-reset`, con motivo obligatorio. El aviso nombra el correo y nunca la contraseña.
+- `toGuardianSummary` trata los campos ausentes o inválidos como `null` (backend anterior y respuesta del POST de vínculo).

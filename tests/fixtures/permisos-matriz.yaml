@@ -1,4 +1,4 @@
-# Copia de coraula-backend docs/permisos/matriz.yaml @ 3352104; actualizar cuando cambie en el backend.
+# Copia de coraula-backend docs/permisos/matriz.yaml @ 1540646; actualizar cuando cambie en el backend.
 # Matriz de permisos de CORAULA (fuente única, BACK #136).
 # Protección efectiva = SecurityConfiguration (prefijo) combinada con @PreAuthorize.
 # "Cualquier autenticado" se escribe como los cinco roles.
@@ -6,6 +6,27 @@ version: 1
 fuente: "Código de develop (protección efectiva: prefijo de SecurityConfiguration ∩ @PreAuthorize); diferencias con BACK #135 en docs/adr/001-matriz-permisos-fuente-unica.md"
 roles: [ADMINISTRADOR, DIRECTIVO, DOCENTE, APODERADO, ESTUDIANTE]
 endpoints:
+  - metodo: POST
+    ruta: /api/v1/devices/attendance/captures
+    dispositivo: true
+  - metodo: POST
+    ruta: /api/v1/devices/heartbeat
+    dispositivo: true
+  - metodo: GET
+    ruta: /api/v1/teacher/section-courses/{id}/attendance/metrics
+    roles: [DOCENTE]
+  - metodo: GET
+    ruta: /api/v1/management/section-courses/{id}/attendance/metrics
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/attendance-devices
+    roles: [ADMINISTRADOR]
+  - metodo: GET
+    ruta: /api/v1/management/attendance-devices
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/attendance-devices/{id}/revoke
+    roles: [ADMINISTRADOR]
   - metodo: POST
     ruta: /api/v1/management/accounts/{userId}/unlock
     roles: [ADMINISTRADOR]
@@ -22,11 +43,59 @@ endpoints:
     ruta: /api/v1/management/security-alerts/{id}/review
     roles: [ADMINISTRADOR]
   - metodo: GET
+    ruta: /api/v1/management/incidents
+    roles: [ADMINISTRADOR]
+  - metodo: GET
+    ruta: /api/v1/management/incidents/{id}
+    roles: [ADMINISTRADOR]
+  - metodo: GET
     ruta: /api/v1/me/notifications
     roles: [ADMINISTRADOR, DIRECTIVO, DOCENTE, APODERADO, ESTUDIANTE]
   - metodo: PATCH
     ruta: /api/v1/me/notifications/{id}/read
     roles: [ADMINISTRADOR, DIRECTIVO, DOCENTE, APODERADO, ESTUDIANTE]
+  - metodo: POST
+    ruta: /api/v1/me/conversations
+    roles: [DOCENTE, APODERADO]
+  - metodo: GET
+    ruta: /api/v1/me/conversations
+    roles: [DOCENTE, APODERADO, ESTUDIANTE]
+  - metodo: GET
+    ruta: /api/v1/me/conversations/{id}
+    roles: [DOCENTE, APODERADO, ESTUDIANTE]
+  - metodo: GET
+    ruta: /api/v1/me/conversations/{id}/messages
+    roles: [DOCENTE, APODERADO, ESTUDIANTE]
+  - metodo: POST
+    ruta: /api/v1/me/conversations/{id}/messages
+    roles: [DOCENTE, APODERADO, ESTUDIANTE]
+  - metodo: POST
+    ruta: /api/v1/me/conversations/{id}/messages/{messageId}/reports
+    roles: [DOCENTE, APODERADO, ESTUDIANTE]
+  - metodo: GET
+    ruta: /api/v1/management/messaging/terms
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/messaging/terms
+    roles: [ADMINISTRADOR]
+  - metodo: DELETE
+    ruta: /api/v1/management/messaging/terms/{id}
+    roles: [ADMINISTRADOR]
+  - metodo: GET
+    ruta: /api/v1/management/messaging/reports
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/messaging/reports/{id}/resolve
+    roles: [ADMINISTRADOR]
+  - metodo: GET
+    ruta: /api/v1/management/messaging/alerts
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/messaging/alerts/{id}/resolve
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/messaging/conversations/{id}/supervise
+    roles: [ADMINISTRADOR]
   - metodo: GET
     ruta: /actuator/health
     publico: true
@@ -479,3 +548,14 @@ endpoints:
   - metodo: GET
     ruta: /api/v1/student/bimesters/{bimesterId}/report.pdf
     roles: [ESTUDIANTE]
+
+  - metodo: POST
+    ruta: /api/v1/management/academic-periods/{id}/graduation/preview
+    roles: [ADMINISTRADOR]
+  - metodo: POST
+    ruta: /api/v1/management/academic-periods/{id}/graduation/confirm
+    roles: [ADMINISTRADOR]
+
+  - metodo: GET
+    ruta: /api/v1/management/students/{studentId}/enrollments/{enrollmentId}/withdrawal-record.pdf
+    roles: [ADMINISTRADOR]

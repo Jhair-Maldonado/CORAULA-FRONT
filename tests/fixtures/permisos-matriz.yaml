@@ -1,4 +1,4 @@
-# Copia de coraula-backend docs/permisos/matriz.yaml @ 1540646; actualizar cuando cambie en el backend.
+# Copia de coraula-backend docs/permisos/matriz.yaml @ 94ff884; actualizar cuando cambie en el backend.
 # Matriz de permisos de CORAULA (fuente única, BACK #136).
 # Protección efectiva = SecurityConfiguration (prefijo) combinada con @PreAuthorize.
 # "Cualquier autenticado" se escribe como los cinco roles.
@@ -111,6 +111,9 @@ endpoints:
     publico: true
   - metodo: GET
     ruta: /api/v1/guardian/students
+    roles: [APODERADO]
+  - metodo: GET
+    ruta: /api/v1/guardian/students/{studentId}/teachers
     roles: [APODERADO]
   - metodo: GET
     ruta: /api/v1/guardian/students/{studentId}/attendance

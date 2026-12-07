@@ -8,7 +8,7 @@ import { PathnameContext } from 'next/dist/shared/lib/hooks-client-context.share
 import { AuthContext } from '../src/contexts/AuthContext';
 
 // #121 (REL-AVISOS-SIMULADOS): with real data enabled (NEXT_PUBLIC_USE_MOCKS=false) the modules without backend
-// keep demo data, show the notice and never call the nonexistent routes of src/lib/api.ts.
+// keep demo data, show the notice and never call the nonexistent routes of src/lib/api.ts. Messaging (#187) is no longer one of them.
 // The variable is read when src/lib/api.ts loads: set it before any dynamic import. Synthetic data, no network.
 process.env.NEXT_PUBLIC_USE_MOCKS = 'false';
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -23,7 +23,6 @@ const requests: string[] = [];
 Object.assign(globalThis, { fetch: async (url: unknown) => { requests.push(`fetch ${String(url)}`); throw new Error('sin red en pruebas'); } });
 const router = { push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
 const ALUMNO = 'Módulo en construcción: la información que ves es de demostración y no corresponde a tu cuenta.';
-const CHAT = 'Módulo en construcción: la mensajería no está conectada; los contactos y mensajes son de demostración.';
 
 function text(n: ReactTestInstance): string { return n.children.map(c => typeof c === 'string' ? c : text(c)).join(''); }
 const notices = (r: ReactTestRenderer) => r.root.findAll(n => n.props.role === 'status' && typeof n.type === 'string' && text(n).startsWith('Módulo en construcción')).map(text);
@@ -34,18 +33,12 @@ async function recordHttpClient() {
   httpClient.defaults.adapter = async config => { requests.push(`axios ${config.url}`); throw new Error('sin red en pruebas'); };
 }
 
-test('NEXT_PUBLIC_USE_MOCKS=false: student and teacher chat functions return demo data without any request', async () => {
+test('NEXT_PUBLIC_USE_MOCKS=false: getMaterialesAlumno devuelve datos de demostración sin peticiones', async () => {
   const { isMockDataEnabled } = await import('../src/lib/mockMode');
   assert.equal(isMockDataEnabled(), false);
   const api = await import('../src/lib/api');
   requests.length = 0;
   assert.ok((await api.getMaterialesAlumno('Todos los cursos', 'Todos los archivos')).materiales.length > 0);
-  const docentes = await api.getMensajesDocentesAlumno();
-  assert.ok(docentes.length > 0);
-  assert.equal(await api.enviarMensajeDocenteAlumno(docentes[0].id, 'Hola'), true);
-  const chats = await api.getDocenteChats('alumnos');
-  assert.ok(chats.length > 0 && chats.every(c => c.tipo === 'alumno'));
-  assert.equal(await api.enviarMensajeDocenteChat(chats[0].id, 'Hola'), true);
   assert.deepEqual(requests, []);
 });
 
@@ -54,7 +47,7 @@ const studentSession = {
   login() {}, logout() {}, validateSession() {}, isSessionPhysicallyValid: () => true,
 } as unknown as React.ContextType<typeof AuthContext>;
 
-test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on the views still on demo data (not on /alumno, /alumno/horario, /alumno/asistencia or /alumno/calificaciones)', async () => {
+test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on the views still on demo data (not on /alumno, /alumno/horario, /alumno/asistencia, /alumno/calificaciones or /alumno/mensajes)', async () => {
   await recordHttpClient();
   const { default: AlumnoLayout } = await import('../src/app/alumno/layout');
   requests.length = 0;
@@ -81,38 +74,6 @@ test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on
     await act(async () => { r.unmount(); });
     if (hadWindow) Object.defineProperty(globalThis, 'window', hadWindow); else Reflect.deleteProperty(globalThis, 'window');
   }
-});
-
-test('NEXT_PUBLIC_USE_MOCKS=false: a student view loads demo data without requests', async () => {
-  await recordHttpClient();
-  const { default: VistaMensajesAlumno } = await import('../feature/alumno/vistas/mensajes/vistaMensajesAlumno');
-  const { getMensajesDocentesAlumno } = await import('../src/lib/api');
-  const [contact] = await getMensajesDocentesAlumno();
-  requests.length = 0;
-  let r!: ReactTestRenderer;
-  await act(async () => { r = create(<AppRouterContext.Provider value={router}><VistaMensajesAlumno /></AppRouterContext.Provider>); });
-  try {
-    await waitFor(() => text(r.root).includes(contact.nombre));
-    assert.ok(text(r.root).includes(contact.nombre));
-    assert.doesNotMatch(text(r.root), /Error HTTP|No se pudo/);
-    assert.deepEqual(requests, []);
-  } finally { await act(async () => { r.unmount(); }); }
-});
-
-test('NEXT_PUBLIC_USE_MOCKS=false: the teacher chat page shows the notice and demo contacts without requests', async () => {
-  await recordHttpClient();
-  const { default: DocenteChatPage } = await import('../src/app/docente/chat/page');
-  const { getDocenteChats } = await import('../src/lib/api');
-  const [first] = await getDocenteChats('alumnos');
-  requests.length = 0;
-  let r!: ReactTestRenderer;
-  await act(async () => { r = create(<AppRouterContext.Provider value={router}><DocenteChatPage /></AppRouterContext.Provider>); });
-  try {
-    await waitFor(() => text(r.root).includes(first.nombre));
-    assert.deepEqual(notices(r), [CHAT]);
-    assert.ok(text(r.root).includes(first.nombre));
-    assert.deepEqual(requests, []);
-  } finally { await act(async () => { r.unmount(); }); }
 });
 
 test('GRADE_WINDOW_EXPIRED has its own message only with HTTP 409; other conflicts keep the generic text', async () => {

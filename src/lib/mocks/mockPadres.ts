@@ -10,7 +10,6 @@ import {
   AlertaAsistencia,
   IncidenciaAsistencia
 } from '@/types/padre';
-import { ContactoChat } from '@/types/chat';
 
 export const MOCK_PADRE_PERFIL: PadrePerfil = {
   id: 'padre-001',
@@ -399,69 +398,6 @@ export const MOCK_PAGOS: CuotaPension[] = [
     total: 620.00,
     fechaVencimiento: '2026-04-30',
     estado: 'Pendiente'
-  }
-];
-
-export const MOCK_CHAT_CONTACTOS_PADRE: ContactoChat[] = [
-  {
-    id: 'doc-tutor-sofia',
-    nombre: 'Prof. Carmen Morales (Tutora 4° A)',
-    rol: 'Docente',
-    avatar: 'https://images.unsplash.com/photo-1573496359142-b8d87734a5a2?w=100&auto=format&fit=crop&q=80',
-    online: true,
-    ultimoMensaje: 'Estimado Roberto, la práctica de Sofía fue reprogramada con éxito para este martes.',
-    ultimaHora: '10:45 AM',
-    noLeidos: 1,
-    mensajes: [
-      {
-        id: 'm1',
-        remitenteId: 'padre-001',
-        remitenteNombre: 'Roberto Fernández',
-        esMio: true,
-        texto: 'Buenos días profesora Carmen. Quería confirmar si pudo recibir la justificación médica de Sofía del día jueves.',
-        hora: '09:10 AM',
-        leido: true
-      },
-      {
-        id: 'm2',
-        remitenteId: 'doc-tutor-sofia',
-        remitenteNombre: 'Prof. Carmen Morales',
-        esMio: false,
-        texto: 'Buenos días don Roberto. Sí, fue validada en el sistema institucional.',
-        hora: '09:40 AM',
-        leido: true
-      },
-      {
-        id: 'm3',
-        remitenteId: 'doc-tutor-sofia',
-        remitenteNombre: 'Prof. Carmen Morales',
-        esMio: false,
-        texto: 'Estimado Roberto, la práctica de Sofía fue reprogramada con éxito para este martes.',
-        hora: '10:45 AM',
-        leido: false
-      }
-    ]
-  },
-  {
-    id: 'doc-tutor-mateo',
-    nombre: 'Lic. Javier Mendoza (Tutor 2° B Sec)',
-    rol: 'Docente',
-    avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=100&auto=format&fit=crop&q=80',
-    online: false,
-    ultimoMensaje: 'Recuerde revisar el avance de Álgebra para el proyecto bimestral.',
-    ultimaHora: 'Ayer',
-    noLeidos: 0,
-    mensajes: [
-      {
-        id: 'mm1',
-        remitenteId: 'doc-tutor-mateo',
-        remitenteNombre: 'Lic. Javier Mendoza',
-        esMio: false,
-        texto: 'Estimados apoderados, se habilitó la guía del proyecto bimestral en plataforma.',
-        hora: 'Ayer 15:30',
-        leido: true
-      }
-    ]
   }
 ];
 

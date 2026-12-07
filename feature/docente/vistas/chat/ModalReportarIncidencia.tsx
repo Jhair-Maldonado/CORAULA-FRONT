@@ -9,8 +9,6 @@ import {
   ShieldAlert,
   Loader2
 } from 'lucide-react';
-import { MensajeDocenteItem } from '@/types/docentes';
-import { AvisoModuloSimulado } from '@/components/ui/AvisoModuloSimulado';
 import { teacherCoursesService, teacherCoursesErrorMessage } from '@/services/teacher/teacherCoursesService';
 import {
   teacherIncidentsService,
@@ -28,14 +26,24 @@ import type { GravedadIncidencia, IncidenciaResponse } from '@/types/incidencias
 
 export type { GravedadIncidencia };
 
+/** Mensaje de la conversación que origina la incidencia (ya adaptado para pantalla). */
+export interface IncidentMessage {
+  id: number;
+  text: string;
+  timeLabel: string;
+}
+
 interface ModalReportarIncidenciaProps {
   isOpen: boolean;
   onClose: () => void;
+  /** Alumno de la conversación: se preselecciona en la lista de alumnos del curso. */
   studentName: string;
+  /** Id del alumno de la conversación; la coincidencia por id se prefiere a la de nombre. */
+  studentId?: number;
   studentSubtitle?: string;
-  mensaje: MensajeDocenteItem | null;
+  mensaje: IncidentMessage | null;
   /** Se invoca solo cuando el backend confirmó el registro. */
-  onReported: (incident: IncidenciaResponse, mensajeId: string) => void;
+  onReported: (incident: IncidenciaResponse, mensajeId: number) => void;
 }
 
 const LUGAR_CHAT = 'Chat / Canal virtual';
@@ -72,6 +80,7 @@ export default function ModalReportarIncidencia({
   isOpen,
   onClose,
   studentName,
+  studentId,
   studentSubtitle,
   mensaje,
   onReported
@@ -84,7 +93,7 @@ export default function ModalReportarIncidencia({
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
 
-  // Contexto real del docente: el contacto del chat es simulado y no aporta matrícula.
+  // Contexto real del docente: la conversación aporta el alumno, pero la matrícula se toma de sus cursos.
   const [courses, setCourses] = useState<TeacherCourseSummaryResponse[]>([]);
   const [coursesError, setCoursesError] = useState('');
   const [sectionCourseId, setSectionCourseId] = useState<number | ''>('');
@@ -127,8 +136,10 @@ export default function ModalReportarIncidencia({
       .then(data => {
         if (!active) return;
         setStudents(data);
-        // Preselección por coincidencia exacta de nombre; el docente puede corregirla.
-        const matches = data.filter(s => normalize(s.fullName) === normalize(studentName));
+        // Preselección por id del alumno de la conversación o, si no, por nombre exacto; el docente puede corregirla.
+        const matches = studentId !== undefined && data.some(s => s.studentId === studentId)
+          ? data.filter(s => s.studentId === studentId)
+          : data.filter(s => normalize(s.fullName) === normalize(studentName));
         setEnrollmentId(matches.length === 1 ? matches[0].enrollmentId : '');
       })
       .catch(err => {
@@ -140,7 +151,7 @@ export default function ModalReportarIncidencia({
     return () => {
       active = false;
     };
-  }, [isOpen, sectionCourseId, studentName]);
+  }, [isOpen, sectionCourseId, studentName, studentId]);
 
   if (!isOpen || !mensaje) return null;
 
@@ -212,7 +223,7 @@ export default function ModalReportarIncidencia({
                 Reportar Incidencia Disciplinaria
               </h3>
               <p className="text-xs text-muted truncate mt-0.5">
-                Contacto del chat: <strong className="text-ink">{studentName}</strong>
+                Alumno de la conversación: <strong className="text-ink">{studentName}</strong>
                 {studentSubtitle ? ` · ${studentSubtitle}` : ''}
               </p>
             </div>
@@ -232,17 +243,17 @@ export default function ModalReportarIncidencia({
           <div className="flex-1 overflow-y-auto p-4 sm:p-5 space-y-4">
             {/* Contexto: Mensaje del chat (mensajería simulada) */}
             <div className="bg-neutral/20 border border-line rounded-xl p-3 sm:p-4">
-              <AvisoModuloSimulado activo={true} className="mb-2" detalle="la mensajería del chat es de demostración; el mensaje no se adjunta como evidencia de la incidencia." />
               <div className="flex items-center gap-1.5 text-[11px] font-bold text-muted uppercase tracking-wider mb-1.5">
                 <Quote size={13} className="text-accent shrink-0" aria-hidden="true" />
-                <span>Mensaje del chat</span>
+                <span>Mensaje de la conversación</span>
                 <span className="ml-auto font-normal text-muted lowercase">
-                  ({mensaje.hora})
+                  ({mensaje.timeLabel})
                 </span>
               </div>
               <p className="text-xs text-ink font-medium italic bg-white p-2.5 rounded-lg border border-line/60 break-words">
-                &ldquo;{mensaje.texto}&rdquo;
+                &ldquo;{mensaje.text}&rdquo;
               </p>
+              <p className="text-[11px] text-muted mt-1.5">El mensaje no se adjunta como evidencia de la incidencia.</p>
             </div>
 
             {/* Curso y estudiante reales del docente */}

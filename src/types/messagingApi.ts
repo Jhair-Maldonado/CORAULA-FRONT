@@ -1,0 +1,98 @@
+/**
+ * Contrato de la mensajería supervisada (FRONT #187; backend `docs/messaging-conversations.md` y `docs/messaging-moderation.md`).
+ * Rutas: `/api/v1/me/conversations` (DOCENTE, APODERADO, ESTUDIANTE) y `/api/v1/guardian/students/{studentId}/teachers` (APODERADO).
+ * Sin adjuntos en ningún DTO. Fechas: instante ISO-8601 UTC.
+ */
+
+/** Rol de un participante tal como lo emite el backend. */
+export type MessagingRoleApi = 'DOCENTE' | 'APODERADO' | 'ESTUDIANTE';
+
+export const MESSAGING_ROLES: readonly MessagingRoleApi[] = ['DOCENTE', 'APODERADO', 'ESTUDIANTE'];
+
+/** Asunto de la conversación: máximo 150 caracteres. */
+export const SUBJECT_MAX = 150;
+/** Contenido de un mensaje (o mensaje inicial): 1 a 2000 caracteres tras recortar espacios. */
+export const CONTENT_MAX = 2000;
+/** Motivo de un reporte: obligatorio, máximo 500 caracteres. */
+export const REASON_MAX = 500;
+/** Tamaño máximo de página que acepta el backend. */
+export const PAGE_SIZE_MAX = 100;
+
+export interface ConversationParticipantResponse {
+  userId: number;
+  role: MessagingRoleApi;
+  fullName: string;
+  joinedAt: string;
+}
+
+/** ConversationSummaryView. `subject` y `lastMessageAt` pueden ser null. */
+export interface ConversationSummaryResponse {
+  id: number;
+  subject: string | null;
+  studentId: number;
+  studentName: string;
+  sectionId: number;
+  createdAt: string;
+  lastMessageAt: string | null;
+  participants: ConversationParticipantResponse[];
+}
+
+/** ConversationMessageView. `reportedOpen` es true mientras el mensaje tiene un reporte abierto. */
+export interface ConversationMessageResponse {
+  id: number;
+  conversationId: number;
+  senderUserId: number;
+  senderName: string;
+  /** Null si el backend envía un rol que este front no conoce: el mensaje se pinta sin etiqueta de rol. */
+  senderRole: MessagingRoleApi | null;
+  content: string;
+  sentAt: string;
+  reportedOpen: boolean;
+}
+
+/** MessageReportView. */
+export interface MessageReportResponse {
+  id: number;
+  messageId: number;
+  conversationId: number;
+  reportedByUserId: number;
+  reason: string;
+  status: string;
+  createdAt: string;
+  resolvedByUserId: number | null;
+  resolutionReason: string | null;
+  resolvedAt: string | null;
+}
+
+/** PagedResponse del backend (page base 0). */
+export interface PagedMessagingResponse<T> {
+  content: T[];
+  page: number;
+  size: number;
+  totalElements: number;
+  totalPages: number;
+}
+
+export interface MessagingPageQuery {
+  /** Base 0. */
+  page?: number;
+  /** De 1 a 100 (20 por defecto). */
+  size?: number;
+}
+
+/** POST /api/v1/me/conversations. El apoderado envía `teacherId`; el docente lo omite. */
+export interface CreateConversationRequest {
+  studentId: number;
+  teacherId?: number;
+  subject?: string;
+  /** Por defecto true: el alumno participa del hilo. */
+  includeStudent?: boolean;
+  initialMessage?: string;
+}
+
+/** GET /api/v1/guardian/students/{studentId}/teachers. `teacherId` es el que recibe el POST de conversaciones. */
+export interface GuardianStudentTeacherResponse {
+  teacherId: number;
+  fullName: string;
+  courses: string[];
+}

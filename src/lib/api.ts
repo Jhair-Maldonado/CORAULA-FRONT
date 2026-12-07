@@ -10,7 +10,6 @@ import {
   AlertaAsistencia,
   IncidenciaAsistencia
 } from '@/types/padre';
-import { ContactoChat } from '@/types/chat';
 
 import {
   MOCK_PADRE_PERFIL,
@@ -22,19 +21,15 @@ import {
   MOCK_INCIDENCIAS_ASISTENCIA,
   MOCK_HORARIO_SOFIA,
   MOCK_PAGOS,
-  MOCK_CHAT_CONTACTOS_PADRE,
   getMockResumenDashboard
 } from './mocks/mockPadres';
 
 import {
-  MaterialesAlumnoData,
-  ContactoDocenteAlumno
+  MaterialesAlumnoData
 } from '@/types/alumno';
 
 import {
-  MOCK_ALUMNO_ID,
   MOCK_MATERIALES_ALUMNO,
-  MOCK_MENSAJES_DOCENTES,
 } from './mocks/mockAlumno';
 
 import {
@@ -43,7 +38,6 @@ import {
   CursoDetalleDocente,
   AsistenciaCursoDocente,
   NotasCursoDocente,
-  ChatContactoDocente,
   DocenteDashboardData,
   ClaseDocente
 } from '@/types/docentes';
@@ -56,7 +50,6 @@ import {
   MOCK_ASISTENCIA_MAP,
   MOCK_NOTAS_DOCENTE,
   MOCK_NOTAS_MAP,
-  MOCK_CHAT_CONTACTOS_DOCENTE,
   MOCK_DOCENTE_DASHBOARD
 } from './mocks/mockDocente';
 import { isMockDataEnabled } from './mockMode';
@@ -65,7 +58,7 @@ import { isMockDataEnabled } from './mockMode';
 const USE_MOCKS = isMockDataEnabled();
 // Módulos sin endpoints en el backend (#121): sirven datos de demostración aunque NEXT_PUBLIC_USE_MOCKS sea "false",
 // y sus vistas muestran siempre el aviso de módulo en construcción. Al conectar uno, agrégalo a este conjunto.
-type ModuloSinBackend = 'alumno' | 'chatDocente';
+type ModuloSinBackend = 'alumno';
 const MODULOS_CON_BACKEND: ReadonlySet<ModuloSinBackend> = new Set<ModuloSinBackend>();
 const simulated = (modulo: ModuloSinBackend) => USE_MOCKS || !MODULOS_CON_BACKEND.has(modulo);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
@@ -323,53 +316,6 @@ export async function registrarPago(data: {
 }
 
 // ==========================================
-// 8. CHAT Y MENSAJERÍA CON DOCENTES
-// ==========================================
-
-/**
- * Obtiene los contactos y conversaciones de los docentes/tutores
- */
-export async function getChatContactos(): Promise<ContactoChat[]> {
-  if (USE_MOCKS) {
-    await mockDelay(250);
-    return [...MOCK_CHAT_CONTACTOS_PADRE];
-  }
-  // TODO(backend): Confirmar endpoint GET /chat/contactos?rol=docente
-  return fetchWithAuth<ContactoChat[]>('/chat/contactos?rol=docente');
-}
-
-/**
- * Envía un mensaje en el chat a un docente o tutor
- */
-export async function enviarMensajeChat(contactoId: string, texto: string): Promise<boolean> {
-  if (USE_MOCKS) {
-    await mockDelay(200);
-    const contacto = MOCK_CHAT_CONTACTOS_PADRE.find(c => c.id === contactoId);
-    if (contacto) {
-      const nuevoMensaje = {
-        id: `msg-${Date.now()}`,
-        remitenteId: MOCK_PADRE_PERFIL.id,
-        remitenteNombre: MOCK_PADRE_PERFIL.nombres,
-        esMio: true,
-        texto,
-        hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        leido: false
-      };
-      contacto.mensajes.push(nuevoMensaje);
-      contacto.ultimoMensaje = texto;
-      contacto.ultimaHora = nuevoMensaje.hora;
-    }
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint POST /chat/mensajes con socket o REST
-  await fetchWithAuth('/chat/mensajes', {
-    method: 'POST',
-    body: JSON.stringify({ destinatarioId: contactoId, texto }),
-  });
-  return true;
-}
-
-// ==========================================
 // 9. MÓDULO ALUMNO (PORTAL DEL ESTUDIANTE)
 // ==========================================
 
@@ -400,51 +346,6 @@ export async function getMaterialesAlumno(
   if (curso && curso !== 'Todos los cursos') query.set('curso', curso);
   if (formato && formato !== 'Todos los archivos') query.set('formato', formato);
   return fetchWithAuth<MaterialesAlumnoData>(`/alumno/materiales?${query.toString()}`);
-}
-
-/**
- * Obtiene la lista de chats y docentes asignados al alumno (Pantalla 6)
- */
-export async function getMensajesDocentesAlumno(): Promise<ContactoDocenteAlumno[]> {
-  if (simulated('alumno')) {
-    await mockDelay(250);
-    return [...MOCK_MENSAJES_DOCENTES];
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/mensajes/docentes
-  return fetchWithAuth<ContactoDocenteAlumno[]>('/alumno/mensajes/docentes');
-}
-
-/**
- * Envía un mensaje del alumno a un docente tutor
- */
-export async function enviarMensajeDocenteAlumno(
-  docenteId: string,
-  texto: string
-): Promise<boolean> {
-  if (simulated('alumno')) {
-    await mockDelay(200);
-    const docente = MOCK_MENSAJES_DOCENTES.find(d => d.id === docenteId);
-    if (docente) {
-      const nuevo = {
-        id: `msg-${Date.now()}`,
-        emisorId: MOCK_ALUMNO_ID,
-        receptorId: docenteId,
-        contenido: texto,
-        hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        esPropio: true
-      };
-      docente.mensajes.push(nuevo);
-      docente.ultimoMensaje = texto;
-      docente.horaUltimoMensaje = nuevo.hora;
-    }
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint POST /alumno/mensajes
-  await fetchWithAuth('/alumno/mensajes', {
-    method: 'POST',
-    body: JSON.stringify({ docenteId, texto })
-  });
-  return true;
 }
 
 // ==========================================
@@ -647,50 +548,6 @@ export async function guardarNotasDocente(
   await fetchWithAuth('/docente/notas/actualizar', {
     method: 'PUT',
     body: JSON.stringify({ cursoId, estudiantesNotas })
-  });
-  return true;
-}
-
-/**
- * Obtiene las conversaciones de mensajería del docente clasificadas por tab (Frame AVY9a)
- */
-export async function getDocenteChats(tab?: 'alumnos' | 'padres'): Promise<ChatContactoDocente[]> {
-  if (simulated('chatDocente')) {
-    await mockDelay(200);
-    if (!tab) return [...MOCK_CHAT_CONTACTOS_DOCENTE];
-    const tipoTarget = tab === 'alumnos' ? 'alumno' : 'padre';
-    return MOCK_CHAT_CONTACTOS_DOCENTE.filter(c => c.tipo === tipoTarget);
-  }
-  // TODO(backend): Confirmar endpoint GET /docente/chat/contactos?tipo=:tipo
-  const query = new URLSearchParams();
-  if (tab) query.set('tipo', tab);
-  return fetchWithAuth<ChatContactoDocente[]>(`/docente/chat/contactos?${query.toString()}`);
-}
-
-/**
- * Envía un mensaje en el chat con un alumno o padre (Frame AVY9a)
- */
-export async function enviarMensajeDocenteChat(contactoId: string, texto: string): Promise<boolean> {
-  if (simulated('chatDocente')) {
-    await mockDelay(150);
-    const contacto = MOCK_CHAT_CONTACTOS_DOCENTE.find(c => c.id === contactoId);
-    if (contacto) {
-      const nuevo = {
-        id: `msg-${Date.now()}`,
-        remitente: 'docente' as const,
-        texto,
-        hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-      };
-      contacto.mensajes.push(nuevo);
-      contacto.ultimoMensaje = texto;
-      contacto.hora = nuevo.hora;
-    }
-    return true;
-  }
-  // TODO(backend): Confirmar endpoint POST /docente/chat/mensajes
-  await fetchWithAuth('/docente/chat/mensajes', {
-    method: 'POST',
-    body: JSON.stringify({ destinatarioId: contactoId, texto })
   });
   return true;
 }

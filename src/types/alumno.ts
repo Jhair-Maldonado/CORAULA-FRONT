@@ -18,25 +18,3 @@ export interface MaterialesAlumnoData {
   espacioTotalMb: number;
   materiales: MaterialEstudioAlumno[];
 }
-
-export interface MensajeChatAlumno {
-  id: string;
-  emisorId: string;
-  receptorId: string;
-  contenido: string;
-  hora: string;
-  esPropio: boolean;
-}
-
-export interface ContactoDocenteAlumno {
-  id: string;
-  nombre: string;
-  curso: string;
-  esTutor: boolean;
-  estado: 'En línea' | 'Desconectado';
-  ubicacion: string; // Ej: "Aula 204 Pabellón B"
-  ultimoMensaje: string;
-  horaUltimoMensaje: string;
-  mensajesNoLeidos: number;
-  mensajes: MensajeChatAlumno[];
-}

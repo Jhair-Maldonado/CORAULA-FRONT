@@ -15,6 +15,7 @@ Fuente de los roles: `docs/permisos/matriz.yaml` del backend. El frontend guarda
 - `src/utils/authRoutes.ts`: helpers de rol para login y guards (`isStaffRole`, `isPortalUserRole`, `portalPathForRole`); no deciden permisos de acciones.
 - `incident.read` (FRONT #209): bandeja de incidencias de la Dirección (`GET /api/v1/management/incidents` y `/{id}`), solo ADMINISTRADOR; alimenta el ítem «Incidencias» del menú y la vista.
 - `notifications.inbox` (FRONT #185): bandeja propia de notificaciones (`GET /api/v1/me/notifications` y `PATCH .../{id}/read`) para los cinco roles; `NotificationBell` solo se muestra y consulta si la sesión puede ejecutarla.
+- Mensajería (FRONT #187): `conversation.read` (`GET /api/v1/me/conversations`, `/{id}` y `/{id}/messages`), `conversation.send` (`POST .../{id}/messages`) y `message.report` (`POST .../{id}/messages/{messageId}/reports`) para docente, apoderado y alumno; `conversation.start` (`POST /api/v1/me/conversations`) solo docente y apoderado, y `conversation.teachers` (`GET /api/v1/guardian/students/{studentId}/teachers`) solo apoderado. Se separó `conversation.teachers` porque el formato asocia una lista de roles a cada acción y la matriz difiere por endpoint. Ver `docs/modulos/mensajeria.md`.
 
 ## Cómo añadir una acción
 1. Verifica el endpoint y sus roles en la matriz del backend (`docs/permisos/matriz.yaml`).
@@ -28,4 +29,5 @@ Cuando cambie `docs/permisos/matriz.yaml` en el backend, se abre un issue en el 
 
 ## Pendientes
 - Resuelto: la matriz del backend (@ 3352104) ya restringe la auditoría a ADMINISTRADOR; `audit.read` y las rutas simuladas de auditoría se alinearon.
-- Fixture actualizado a la matriz completa de `develop` @ 1540646 (FRONT #209): añade los endpoints de dispositivo (`/api/v1/devices/...`, sin roles) y las incidencias de gestión. Las acciones existentes no cambiaron.
+- Fixture actualizado a la matriz completa de `develop` @ 94ff884 (FRONT #187): añade `GET /api/v1/guardian/students/{studentId}/teachers` (BACK #194) respecto de @ 1540646; las acciones existentes no cambiaron.
+- Fixture anterior, de `develop` @ 1540646 (FRONT #209): añade los endpoints de dispositivo (`/api/v1/devices/...`, sin roles) y las incidencias de gestión. Las acciones existentes no cambiaron.

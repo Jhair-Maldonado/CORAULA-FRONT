@@ -63,6 +63,14 @@ export const ACTION_ROLES = {
   'student.import.confirm': [A],
   /** Bandeja de notificaciones propia (FRONT #185): la campana y la vista de notificaciones, para los cinco roles. */
   'notifications.inbox': [A, D, DO, AP, ES],
+  /** Mensajería supervisada (FRONT #187): ver conversaciones y mensajes, escribir y reportar, en los portales docente, apoderado y alumno. */
+  'conversation.read': [DO, AP, ES],
+  'conversation.send': [DO, AP, ES],
+  'message.report': [DO, AP, ES],
+  /** Iniciar una conversación: docente y apoderado; el alumno solo responde. */
+  'conversation.start': [DO, AP],
+  /** Docentes contactables de un hijo (solo el apoderado elige docente al iniciar). */
+  'conversation.teachers': [AP],
 } as const satisfies Record<string, readonly BackendRole[]>;
 
 /** Nombre de una acción del catálogo. */
@@ -133,6 +141,15 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
     { metodo: 'GET', ruta: '/api/v1/me/notifications' },
     { metodo: 'PATCH', ruta: '/api/v1/me/notifications/{id}/read' },
   ],
+  'conversation.read': [
+    { metodo: 'GET', ruta: '/api/v1/me/conversations' },
+    { metodo: 'GET', ruta: '/api/v1/me/conversations/{id}' },
+    { metodo: 'GET', ruta: '/api/v1/me/conversations/{id}/messages' },
+  ],
+  'conversation.send': [{ metodo: 'POST', ruta: '/api/v1/me/conversations/{id}/messages' }],
+  'message.report': [{ metodo: 'POST', ruta: '/api/v1/me/conversations/{id}/messages/{messageId}/reports' }],
+  'conversation.start': [{ metodo: 'POST', ruta: '/api/v1/me/conversations' }],
+  'conversation.teachers': [{ metodo: 'GET', ruta: '/api/v1/guardian/students/{studentId}/teachers' }],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */

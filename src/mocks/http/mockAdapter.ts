@@ -10,8 +10,9 @@ import { docenteRoutes } from './fixtures/docente';
 import { apoderadoRoutes } from './fixtures/apoderado';
 import { alumnoRoutes } from './fixtures/alumno';
 import { notificationRoutes } from './fixtures/notifications';
+import { messagingRoutes } from './fixtures/messaging';
 
-export const MOCK_ROUTES: readonly MockRoute[] = [...authRoutes, ...adminRoutes, ...docenteRoutes, ...apoderadoRoutes, ...alumnoRoutes, ...notificationRoutes];
+export const MOCK_ROUTES: readonly MockRoute[] = [...authRoutes, ...adminRoutes, ...docenteRoutes, ...apoderadoRoutes, ...alumnoRoutes, ...notificationRoutes, ...messagingRoutes];
 export const DEFAULT_MOCK_LATENCY_MS = 300;
 
 interface CompiledRoute extends MockRoute { regex: RegExp; names: string[] }

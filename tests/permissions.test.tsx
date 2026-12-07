@@ -163,3 +163,14 @@ test('los roles de cada ruta del mock coinciden con la matriz del backend', () =
   assert.ok(comparadas >= 40, `solo se compararon ${comparadas} rutas`);
   assert.deepEqual(diferencias, []);
 });
+
+test('mensajería (FRONT #187): leer, escribir y reportar para docente, apoderado y alumno; iniciar solo docente y apoderado; docentes del hijo solo el apoderado', () => {
+  for (const action of ['conversation.read', 'conversation.send', 'message.report'] as const) {
+    for (const role of ['DOCENTE', 'APODERADO', 'ESTUDIANTE']) assert.equal(can(role, action), true, `${role} ${action}`);
+    for (const role of ['ADMINISTRADOR', 'DIRECTIVO']) assert.equal(can(role, action), false, `${role} ${action}`);
+  }
+  assert.deepEqual([...rolesFor('conversation.start')].sort(), ['APODERADO', 'DOCENTE']);
+  assert.equal(can('ESTUDIANTE', 'conversation.start'), false);
+  assert.deepEqual([...rolesFor('conversation.teachers')], ['APODERADO']);
+  assert.equal(can('DOCENTE', 'conversation.teachers'), false);
+});

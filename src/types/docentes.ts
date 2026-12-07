@@ -128,26 +128,6 @@ export interface NotasCursoDocente {
   estudiantes: RegistroNotaEstudianteDocente[];
 }
 
-export interface MensajeDocenteItem {
-  id: string;
-  remitente: 'docente' | 'contacto';
-  texto: string;
-  hora: string;
-}
-
-export interface ChatContactoDocente {
-  id: string;
-  nombre: string;
-  tipo: 'alumno' | 'padre';
-  subtitulo: string;
-  avatar: string;
-  ultimoMensaje: string;
-  hora: string;
-  noLeidos: number;
-  enLinea: boolean;
-  mensajes: MensajeDocenteItem[];
-}
-
 export interface DocenteDashboardData {
   docenteNombre: string;
   materia: string;

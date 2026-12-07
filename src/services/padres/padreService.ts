@@ -12,7 +12,6 @@ import {
   AlertaAsistencia,
   IncidenciaAsistencia
 } from '@/types/padre';
-import { ContactoChat } from '@/types/chat';
 
 import {
   MOCK_PADRE_PERFIL,
@@ -23,7 +22,6 @@ import {
   MOCK_INCIDENCIAS_ASISTENCIA,
   MOCK_HORARIO_SOFIA,
   MOCK_PAGOS,
-  MOCK_CHAT_CONTACTOS_PADRE,
   getMockResumenDashboard
 } from '@/lib/mocks/mockPadres';
 
@@ -155,31 +153,6 @@ export async function registrarPago(data: {
     pago.fechaPago = new Date().toISOString().slice(0, 10);
     pago.metodoPago = data.metodoPago;
     pago.numeroOperacion = data.numeroOperacion;
-  }
-  return true;
-}
-
-export async function getChatContactos(): Promise<ContactoChat[]> {
-  await mockDelay(250);
-  return [...MOCK_CHAT_CONTACTOS_PADRE];
-}
-
-export async function enviarMensajeChat(contactoId: string, texto: string): Promise<boolean> {
-  await mockDelay(200);
-  const contacto = MOCK_CHAT_CONTACTOS_PADRE.find(c => c.id === contactoId);
-  if (contacto) {
-    const nuevoMensaje = {
-      id: `msg-${Date.now()}`,
-      remitenteId: MOCK_PADRE_PERFIL.id,
-      remitenteNombre: MOCK_PADRE_PERFIL.nombres,
-      esMio: true,
-      texto,
-      hora: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      leido: false
-    };
-    contacto.mensajes.push(nuevoMensaje);
-    contacto.ultimoMensaje = texto;
-    contacto.ultimaHora = nuevoMensaje.hora;
   }
   return true;
 }

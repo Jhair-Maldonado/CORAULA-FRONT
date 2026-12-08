@@ -60,8 +60,9 @@ async function render(node: React.ReactNode, pathname = '/padre'): Promise<React
   return r;
 }
 
-test('registro: hijos, asistencia, libreta, incidencias, justificaciones y notificaciones están conectados en el frontend', () => {
-  assert.deepEqual([...GUARDIAN_MODULOS_CON_BACKEND].sort(), ['asistencia', 'hijos', 'incidencias', 'justificaciones', 'libreta', 'notificaciones']);
+test('registro: inicio, mensajería, hijos, asistencia, libreta, incidencias, justificaciones y notificaciones están conectados en el frontend', () => {
+  assert.deepEqual([...GUARDIAN_MODULOS_CON_BACKEND].sort(), ['asistencia', 'hijos', 'incidencias', 'inicio', 'justificaciones', 'libreta', 'mensajeria', 'notificaciones']);
+  assert.equal(guardianModuloUsaBackend('inicio'), true);
   assert.equal(guardianModuloUsaBackend('justificaciones'), true);
   assert.equal(guardianModuloUsaBackend('hijos'), true);
   assert.equal(guardianModuloUsaBackend('incidencias'), true);
@@ -82,10 +83,11 @@ test('MOCK: los módulos registrados usan sus servicios reales (los responde el 
 });
 
 test('aviso por ruta: oculto solo en módulos registrados', () => {
-  for (const ruta of ['/padre/hijos', '/padre/asistencia', '/padre/libreta', '/padre/incidencias', '/padre/justificacion', '/padre/avisos', '/padre/hijos/57']) {
+  for (const ruta of ['/padre/hijos', '/padre/asistencia', '/padre/libreta', '/padre/incidencias', '/padre/justificacion', '/padre/avisos', '/padre/hijos/57', '/padre', '/padre/mensajeria']) {
     assert.equal(rutaPadreMuestraAvisoSimulado(ruta), false, ruta);
   }
-  for (const ruta of ['/padre', '/padre/mensajeria', '/padre/hijosx', null]) {
+  // '/padre' es real solo con coincidencia exacta: una ruta sin registrar conserva el aviso.
+  for (const ruta of ['/padre/hijosx', '/padre/otra', null]) {
     assert.equal(rutaPadreMuestraAvisoSimulado(ruta), true, String(ruta));
   }
 });
@@ -97,7 +99,7 @@ test('aviso por ruta: un módulo fuera del registro conserva el aviso en su ruta
 });
 
 test('PadreSimulationNotice usa el registro por ruta', async () => {
-  for (const [ruta, visible] of [['/padre/hijos', false], ['/padre/asistencia', false], ['/padre/libreta', false], ['/padre/avisos', false], ['/padre/mensajeria', true]] as const) {
+  for (const [ruta, visible] of [['/padre/hijos', false], ['/padre/asistencia', false], ['/padre/libreta', false], ['/padre/avisos', false], ['/padre', false], ['/padre/mensajeria', false], ['/padre/rutanueva', true]] as const) {
     const r = await render(<PadreSimulationNotice />, ruta);
     assert.equal(r.root.findAll(n => n.props.role === 'status').length > 0, visible, ruta);
     act(() => r.unmount());
@@ -113,7 +115,7 @@ test('rutas del registro, del menú y de los accesos de la tarjeta existen en sr
 });
 
 test('un módulo sin registrar muestra el estado pendiente sin datos y con aviso', async () => {
-  const r = await render(<><PadreSimulationNotice /><ModuloPendiente titulo="Mensajería" descripcion="Chat con el colegio." /></>, '/padre/mensajeria');
+  const r = await render(<><PadreSimulationNotice /><ModuloPendiente titulo="Ruta nueva" descripcion="Aún sin backend." /></>, '/padre/rutanueva');
   const out = text(r.root);
   assert.ok(out.includes('Módulo en construcción'), out);
   assert.ok(out.includes('no hay información para mostrar'), out);

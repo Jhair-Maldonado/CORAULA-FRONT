@@ -66,7 +66,6 @@ export const MOCK_COVERAGE_EXCEPTIONS: MockCoverageException[] = [
   exception('PATCH', '/v1/management/vacancies/sections/:param', FUERA_DE_151('la pantalla de vacantes (#152 solo lee GET /vacancies para el panel de grados)')),
   exception('POST', '/v1/teacher/courses/:param/bimesters/:param/registration', 'Registrar el curso exige resultados sin pendientes y el mock los deja pendientes (dos criterios MANUAL, mínimo cinco); pendiente en el issue de seguimiento.'),
   exception('POST', '/v1/teacher/courses/:param/materials', MULTIPART),
-  exception('GET', ':param', 'URL absoluta del archivo (material.urlDescarga de materialesService, portal Alumno): no es una ruta de /api y el MOCK no abre dominios externos.'),
 ];
 
 /**

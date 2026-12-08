@@ -29,6 +29,7 @@ type Harness = {
   requests: InternalAxiosRequestConfig[];
   navigations: { method: 'push' | 'replace'; href: string }[];
   loginCalls: [string, LoginResponse['role']][];
+  policyCalls: unknown[];
   text: () => string;
   type: (placeholder: string, value: string) => Promise<void>;
   submit: () => Promise<void>;
@@ -38,6 +39,7 @@ type Harness = {
 async function withLogin(reply: ((config: InternalAxiosRequestConfig) => unknown) | null, run: (h: Harness) => Promise<void>) {
   const navigations: Harness['navigations'] = [];
   const loginCalls: Harness['loginCalls'] = [];
+  const policyCalls: unknown[] = [];
   const requests: InternalAxiosRequestConfig[] = [];
   const router: AppRouterInstance = {
     back() {}, forward() {}, refresh() {}, prefetch() {}, bfcacheId: 'login-funcional-test',
@@ -46,7 +48,7 @@ async function withLogin(reply: ((config: InternalAxiosRequestConfig) => unknown
   };
   const auth: Auth = {
     token: null, role: null, status: 'unauthenticated', sessionValid: false, passwordChangeRequired: false,
-    login: (token, role) => { loginCalls.push([token, role]); },
+    login: (token, role, _passwordChangeRequired, policy) => { loginCalls.push([token, role]); policyCalls.push(policy); },
     logout() {}, validateSession: () => false, isSessionPhysicallyValid: () => false,
   };
   const originalAdapter = httpClient.defaults.adapter;
@@ -66,7 +68,7 @@ async function withLogin(reply: ((config: InternalAxiosRequestConfig) => unknown
     });
     const mounted = renderer!;
     await run({
-      renderer: mounted, requests, navigations, loginCalls,
+      renderer: mounted, requests, navigations, loginCalls, policyCalls,
       text: () => renderedText(mounted.root),
       type: async (placeholder, value) => {
         await act(async () => { mounted.root.findByProps({ placeholder }).props.onChange({ target: { value } }); });
@@ -224,5 +226,30 @@ test('[F-07] estado inicial limpio: campos vacíos, contraseña oculta, envío h
     assert.doesNotMatch(h.text(), /obligatori|no es válido/);
     assert.equal(dialogs(h).length, 0);
     assert.equal(h.requests.length, 0);
+  });
+});
+
+// FRONT #200: la política de uso pendiente del personal manda al login a /politica-de-uso, después de la contraseña.
+for (const [passwordChangeRequired, destino] of [[false, '/politica-de-uso'], [true, '/cambiar-contrasena']] as const) {
+  test(`[#200] usagePolicyAcceptanceRequired=true con passwordChangeRequired=${passwordChangeRequired} redirige a ${destino} y entrega la política a login()`, async () => {
+    const reply = () => ({ token: 'synthetic.jwt.token', tokenType: 'Bearer', role: 'DOCENTE', passwordChangeRequired, usagePolicyAcceptanceRequired: true, usagePolicyVersion: 'v1' });
+    await withLogin(reply, async h => {
+      await h.type(EMAIL, 'docente.test@coraula.local');
+      await h.type(PASSWORD, 'synthetic-test-password');
+      await h.submit();
+      assert.deepEqual(h.policyCalls, [{ required: true, version: 'v1' }]);
+      assert.deepEqual(h.navigations, [{ method: 'push', href: destino }]);
+    });
+  });
+}
+
+test('[#200] sin el campo (backend anterior) el login va al portal con la política no requerida', async () => {
+  const reply = () => ({ token: 'synthetic.jwt.token', tokenType: 'Bearer', role: 'DOCENTE', passwordChangeRequired: false });
+  await withLogin(reply, async h => {
+    await h.type(EMAIL, 'docente.test@coraula.local');
+    await h.type(PASSWORD, 'synthetic-test-password');
+    await h.submit();
+    assert.deepEqual(h.policyCalls, [{ required: false, version: undefined }]);
+    assert.deepEqual(h.navigations, [{ method: 'push', href: '/docente' }]);
   });
 });

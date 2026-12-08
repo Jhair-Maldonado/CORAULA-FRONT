@@ -1,6 +1,7 @@
 import React from 'react';
 import { AuthProvider } from '@/contexts/AuthContext';
 import { PasswordChangeGate } from '@/components/PasswordChangeGate';
+import { UsagePolicyGate } from '@/components/UsagePolicyGate';
 import { ModoEntornoBanner } from '@/components/ui/ModoEntornoBanner';
 import './globals.css';
 
@@ -19,7 +20,9 @@ export default function RootLayout({
       <body className="bg-canvas text-ink antialiased min-h-screen flex flex-col font-sans">
         <AuthProvider>
           <PasswordChangeGate>
-            {children}
+            <UsagePolicyGate>
+              {children}
+            </UsagePolicyGate>
           </PasswordChangeGate>
         </AuthProvider>
         <ModoEntornoBanner />

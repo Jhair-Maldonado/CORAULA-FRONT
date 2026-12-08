@@ -4,8 +4,7 @@ import React from 'react';
 import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'react-test-renderer';
 import { AppRouterContext, type AppRouterInstance } from 'next/dist/shared/lib/app-router-context.shared-runtime';
 import ActividadesDocente from '../feature/docente/vistas/cursos/ActividadesDocente';
-import VistaMaterialesAlumno from '../feature/alumno/vistas/materiales/vistaMaterialesAlumno';
-import VistaDetalleMateriales from '../feature/alumno/vistas/materiales/vistaDetalleMateriales';
+import { readFileSync } from 'node:fs';
 import { teacherActivitiesService } from '../src/services/teacher/teacherActivitiesService';
 import { teacherGradesService } from '../src/services/teacher/teacherGradesService';
 import { teacherMaterialsService } from '../src/services/teacher/teacherMaterialsService';
@@ -19,7 +18,6 @@ if (typeof globalThis.document === 'undefined') Object.assign(globalThis, { docu
 httpClient.defaults.adapter = async () => { throw new Error('sin red en pruebas'); };
 
 const MATERIAL_DOCENTE = 'Módulo en construcción: los materiales todavía no se guardan en el servidor; los que envíes aquí son de demostración y se pierden al recargar.';
-const MATERIAL_ALUMNO = 'Módulo en construcción: los materiales de estudio son de demostración y no pueden descargarse.';
 const MATERIAL_SIMULADO = 'Simulación: el material no se subió (módulo en construcción).';
 const router ={ push() {}, replace() {}, refresh() {}, back() {}, forward() {}, prefetch() {} } as unknown as AppRouterInstance;
 
@@ -64,30 +62,10 @@ test('teacher material tab is real: no notice and no simulated material, whateve
   }
 });
 
-test('student materials views always show the notice and the detail never downloads a fake file', async () => {
-  await withEnv(undefined, async () => {
-    let r!: ReactTestRenderer;
-    await act(async () => { r = create(<AppRouterContext.Provider value={router}><VistaMaterialesAlumno /></AppRouterContext.Provider>); });
-    await waitFor(() => notices(r).length > 0);
-    try { assert.deepEqual(notices(r), [MATERIAL_ALUMNO]); } finally { await act(async () => { r.unmount(); }); }
-
-    await act(async () => { r = create(<AppRouterContext.Provider value={router}><VistaDetalleMateriales slug="matematica" /></AppRouterContext.Provider>); });
-    await waitFor(() => r.root.findAll(n => String(n.props['aria-label']).startsWith('Descargar archivo')).length > 0);
-    try {
-      assert.deepEqual(notices(r), [MATERIAL_ALUMNO]);
-      const download = r.root.findAllByType('button').find(b => String(b.props['aria-label']).startsWith('Descargar archivo'));
-      assert.ok(download);
-      await act(async () => { await download.props.onClick(); });
-      await wait(0);
-      const body = text(r.root);
-      assert.ok(body.includes('Descarga no disponible: módulo en construcción'));
-      assert.doesNotMatch(body, /Descarga completada/);
-    } finally { await act(async () => { r.unmount(); }); }
-  });
-  await withEnv('false', async () => {
-    let r!: ReactTestRenderer;
-    await act(async () => { r = create(<AppRouterContext.Provider value={router}><VistaMaterialesAlumno /></AppRouterContext.Provider>); });
-    await waitFor(() => notices(r).length > 0);
-    try { assert.deepEqual(notices(r), [MATERIAL_ALUMNO]); } finally { await act(async () => { r.unmount(); }); }
-  });
+// FRONT #52: the student materials views read BACK #183 (GET/POST /v1/student/section-courses/...); render tests live in studentMaterials.test.tsx.
+test('student materials views are real: no notice component and no fake download text', () => {
+  for (const file of ['vistaMaterialesAlumno.tsx', 'vistaDetalleMateriales.tsx']) {
+    const source = readFileSync(new URL(`../feature/alumno/vistas/materiales/${file}`, import.meta.url), 'utf8');
+    assert.doesNotMatch(source, /AvisoModuloSimulado|Descarga completada|módulo en construcción/i, file);
+  }
 });

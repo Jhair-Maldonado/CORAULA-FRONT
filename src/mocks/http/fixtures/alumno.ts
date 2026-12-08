@@ -5,7 +5,7 @@ import { isRealDay } from '@/lib/limaClock';
 import { fail, ok, positiveInt, type MockReply, type MockRequest, type MockRoute } from '../mockHttp';
 import { scheduleBlocks } from './academico';
 import { buildMiniPdf, report } from './apoderado';
-import { attendanceSessions, latestJustification, studentFullName, type MockStore } from './shared';
+import { attendanceSessions, latestJustification, mockJustificationAttachmentUrl, studentFullName, type MockStore } from './shared';
 
 const ESTUDIANTE = ['ESTUDIANTE'] as const;
 /** Estudiante del store asociado a alumno@demo.local. */
@@ -54,6 +54,17 @@ function publishedReportFor({ store, params }: MockRequest): MockReply | ReturnT
   if (!publication.enrollmentIds.includes(current.enrollmentId)) return fail(404, 'La libreta no existe.', 'REPORT_NOT_FOUND');
   return report(store, current.student.studentId, bimesterId);
 }
+
+/** 404 único del backend (MATERIAL_CONTEXT_UNAVAILABLE) para un curso ajeno o un material retirado/ajeno. */
+const MATERIAL_UNAVAILABLE = () => fail(404, 'Material o curso no disponible.', 'MATERIAL_CONTEXT_UNAVAILABLE');
+
+/** Curso activo de la sección del alumno con matrícula; null si no existe, es ajeno o no hay matrícula. */
+function ownSectionCourse(store: MockStore, raw: string | undefined) {
+  const current = enrolled(store);
+  const id = positiveInt(raw);
+  if (current.reply || id === null) return null;
+  return store.sectionCourses.find(sc => sc.id === id && sc.sectionId === current.sectionId && sc.active) ?? null;
+}
 const isReply = (value: unknown): value is MockReply => typeof value === 'object' && value !== null && 'status' in value;
 
 export const alumnoRoutes: MockRoute[] = [
@@ -90,6 +101,24 @@ export const alumnoRoutes: MockRoute[] = [
         };
       });
       return ok(courses);
+    },
+  },
+  {
+    // BACK #183: solo materiales PUBLICADOS de un curso de la sección del alumno; sin paginación ni filtros.
+    method: 'GET', pattern: '/v1/student/section-courses/:sectionCourseId/materials', roles: ESTUDIANTE,
+    handler: ({ store, params }) => {
+      const sc = ownSectionCourse(store, params.sectionCourseId);
+      if (!sc) return MATERIAL_UNAVAILABLE();
+      return ok(store.materials.filter(m => m.sectionCourseId === sc.id && m.status === 'PUBLICADO')
+        .sort((a, b) => b.publishedAt.localeCompare(a.publishedAt)));
+    },
+  },
+  {
+    method: 'POST', pattern: '/v1/student/section-courses/:sectionCourseId/materials/:materialId/download-url', roles: ESTUDIANTE,
+    handler: ({ store, params }) => {
+      const sc = ownSectionCourse(store, params.sectionCourseId);
+      const material = sc && store.materials.find(m => m.id === positiveInt(params.materialId) && m.sectionCourseId === sc.id && m.status === 'PUBLICADO');
+      return material ? ok({ url: mockJustificationAttachmentUrl(), expiresInSeconds: 300 }) : MATERIAL_UNAVAILABLE();
     },
   },
   {

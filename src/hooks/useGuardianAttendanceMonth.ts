@@ -4,7 +4,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { buildMonthCalendar, monthRange, todayStatus, type CalendarWeek, type TodayStatus } from '@/adapters/guardianAttendanceCalendarAdapter';
 import { limaToday } from '@/lib/limaClock';
 import { attendanceRangeError, getGuardianAttendance } from '@/services/padres/guardianAttendanceService';
-import type { GuardianAttendanceRecord } from '@/types/guardianAttendanceApi';
+import { incidentsDefaultRange } from '@/services/padres/guardianIncidentsService';
+import type { GuardianAttendanceRecord, GuardianAttendanceResponse } from '@/types/guardianAttendanceApi';
 
 export interface GuardianAttendanceMonthState {
   /** Semanas del mes; vacío mientras carga o si falló. */
@@ -21,7 +22,7 @@ export interface GuardianAttendanceTodayState {
   reload: () => void;
 }
 
-type Outcome = { key: string; records: GuardianAttendanceRecord[] } | { key: string; error: string };
+type Outcome = { key: string; records: GuardianAttendanceRecord[]; summary: GuardianAttendanceResponse['summary'] } | { key: string; error: string };
 
 function failureMessage(cause: unknown): string {
   return cause instanceof Error && cause.message ? cause.message : 'No se pudo cargar la asistencia. Intenta nuevamente.';
@@ -45,7 +46,7 @@ function useAttendanceQuery(studentId: string | null, range: { from: string; to:
     if (!active || !studentId) return;
     const controller = new AbortController();
     getGuardianAttendance(studentId, from, to, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setOutcome({ key, records: data.records }); })
+      .then(data => { if (!controller.signal.aborted) setOutcome({ key, records: data.records, summary: data.summary }); })
       .catch(cause => { if (!controller.signal.aborted) setOutcome({ key, error: failureMessage(cause) }); });
     return () => controller.abort();
   }, [active, studentId, from, to, key]);
@@ -54,6 +55,7 @@ function useAttendanceQuery(studentId: string | null, range: { from: string; to:
   const current = outcome?.key === key ? outcome : null;
   return {
     records: current && 'records' in current ? current.records : null,
+    summary: current && 'summary' in current ? current.summary : null,
     error: rangeError ?? (current && 'error' in current ? current.error : null),
     loading: active && !current,
     reload,
@@ -88,4 +90,26 @@ export function useGuardianAttendanceToday(studentId: string | null, today: stri
   const query = useAttendanceQuery(studentId, range);
   const status = useMemo(() => (query.records ? todayStatus(query.records, today) : null), [query.records, today]);
   return { status, loading: query.loading, error: query.error, reload: query.reload };
+}
+
+export interface GuardianAttendanceRecentState {
+  /** `summary` del backend para los últimos 30 días; null mientras carga o si falló. */
+  summary: GuardianAttendanceResponse['summary'] | null;
+  /** Estado de hoy, de las sesiones de hoy dentro de la misma petición de 30 días. */
+  today: TodayStatus | null;
+  loading: boolean;
+  error: string | null;
+  reload: () => void;
+}
+
+/**
+ * Asistencia de los últimos 30 días (hoy incluido, hora de Lima) en una sola petición: conserva `summary` y
+ * deriva de las mismas filas el estado de hoy. La usa el panel de inicio (Resumen y Asistencia) desde el contenedor,
+ * de modo que cambiar de pestaña no repite la consulta. Cambiar de hijo o recargar cancela la anterior.
+ */
+export function useGuardianAttendanceRecent(studentId: string | null, today: string = limaToday()): GuardianAttendanceRecentState {
+  const range = useMemo(() => incidentsDefaultRange(today), [today]);
+  const query = useAttendanceQuery(studentId, range);
+  const status = useMemo(() => (query.records ? todayStatus(query.records, today) : null), [query.records, today]);
+  return { summary: query.summary, today: status, loading: query.loading, error: query.error, reload: query.reload };
 }

@@ -115,6 +115,8 @@ export interface MockStore {
   messaging: MockMessaging;
   /** Claves de idempotencia del alta de criterios: `${usuario}|${clave}` → resultado del primer intento (curso, periodo y huella). */
   criterionKeys: Map<string, MockCriterionKey>;
+  /** Aceptaciones de la política de uso: correo del personal → `acceptedAt` ISO de la primera aceptación (FRONT #200). En memoria: cada sesión del navegador vuelve a pedirla. */
+  usagePolicyAcceptances: Map<string, string>;
 }
 
 export const LIMA_OFFSET = '-05:00';
@@ -234,6 +236,8 @@ function seedGrades(students: StudentDetailResponse[], sectionCourses: MockSecti
         for (const criterion of criteriaFor(sc.courseId)) {
           // Una nota sin registrar para mostrar «Sin nota» en la libreta.
           if (s.studentId === 58 && sc.courseId === 105 && criterion.order === 2 && bimester.number === 3) continue;
+          // Curso sin ninguna nota en un bimestre publicado (Luis, I Bimestre): el panel del apoderado lo ignora en el promedio y muestra «—».
+          if (s.studentId === 58 && sc.courseId === 105 && bimester.number === 1) continue;
           const override = s.studentId === 57 && bimester.number === 3 ? ANA_III_BIMESTRE[sc.courseId]?.[criterion.order - 1] : undefined;
           if (override === null) continue;
           grades.push({
@@ -330,6 +334,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     notifications: seedNotifications(now()),
     messaging: seedMessaging(now),
     criterionKeys: new Map(),
+    usagePolicyAcceptances: new Map(),
   };
   store.justifications = [...seedJustifications(store), ...seedAttendanceJustificationDay(store)];
   seedActivities(store);

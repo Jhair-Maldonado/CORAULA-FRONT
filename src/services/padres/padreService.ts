@@ -1,29 +1,9 @@
 import { isAxiosError } from 'axios';
 import httpClient from '@/services/httpClient';
 import type { GuardianStudentResponse } from '@/types/guardianApi';
-import {
-  PadrePerfil,
-  HijoResumen,
-  CursoCalificacion,
-  RegistroAsistenciaDia,
-  HorarioSemanaPadre,
-  CuotaPension,
-  ResumenDashboardPadre,
-  AlertaAsistencia,
-  IncidenciaAsistencia
-} from '@/types/padre';
+import { PadrePerfil, HijoResumen } from '@/types/padre';
 
-import {
-  MOCK_PADRE_PERFIL,
-  MOCK_CALIFICACIONES_SOFIA,
-  MOCK_CALIFICACIONES_MATEO,
-  MOCK_ASISTENCIA_SOFIA,
-  MOCK_ALERTAS_ASISTENCIA,
-  MOCK_INCIDENCIAS_ASISTENCIA,
-  MOCK_HORARIO_SOFIA,
-  MOCK_PAGOS,
-  getMockResumenDashboard
-} from '@/lib/mocks/mockPadres';
+import { MOCK_PADRE_PERFIL } from '@/lib/mocks/mockPadres';
 
 // Retardo simulado
 const mockDelay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -80,79 +60,4 @@ export async function getHijos(): Promise<HijoResumen[]> {
   }
   if (!Array.isArray(data)) throw new Error(guardianStudentsErrorMessage(null));
   return data.map(mapGuardianStudent);
-}
-
-export async function getHijoById(hijoId: string): Promise<HijoResumen | null> {
-  const hijos = await getHijos();
-  const hijo = hijos.find(h => h.id === hijoId);
-  return hijo ? { ...hijo } : null;
-}
-
-export async function getDashboardResumen(id?: string, periodo?: string): Promise<ResumenDashboardPadre> {
-  await mockDelay(350);
-  return getMockResumenDashboard(id);
-}
-
-export async function getCalificaciones(hijoId: string, bimestre?: number): Promise<CursoCalificacion[]> {
-  await mockDelay(300);
-  const list = hijoId === 'hijo-002' ? MOCK_CALIFICACIONES_MATEO : MOCK_CALIFICACIONES_SOFIA;
-  return [...list];
-}
-
-export async function getAsistencia(hijoId: string, mes?: string): Promise<RegistroAsistenciaDia[]> {
-  await mockDelay(300);
-  return [...MOCK_ASISTENCIA_SOFIA];
-}
-
-export async function getAlertasAsistencia(hijoId?: string): Promise<AlertaAsistencia[]> {
-  await mockDelay(200);
-  if (hijoId) {
-    return MOCK_ALERTAS_ASISTENCIA.filter(a => a.hijoId === hijoId);
-  }
-  return [...MOCK_ALERTAS_ASISTENCIA];
-}
-
-export async function getIncidenciasAsistencia(hijoId?: string): Promise<IncidenciaAsistencia[]> {
-  await mockDelay(200);
-  if (hijoId) {
-    return MOCK_INCIDENCIAS_ASISTENCIA.filter(i => i.hijoId === hijoId);
-  }
-  return [...MOCK_INCIDENCIAS_ASISTENCIA];
-}
-
-export async function resolverAlerta(alertaId: string): Promise<boolean> {
-  await mockDelay(250);
-  const alerta = MOCK_ALERTAS_ASISTENCIA.find(a => a.id === alertaId);
-  if (alerta) alerta.estado = 'Regularizada';
-  return true;
-}
-
-export async function getHorario(hijoId: string): Promise<HorarioSemanaPadre[]> {
-  await mockDelay(250);
-  return [...MOCK_HORARIO_SOFIA];
-}
-
-export async function getPagos(hijoId?: string): Promise<CuotaPension[]> {
-  await mockDelay(300);
-  if (hijoId) {
-    return MOCK_PAGOS.filter(p => p.hijoId === hijoId);
-  }
-  return [...MOCK_PAGOS];
-}
-
-export async function registrarPago(data: {
-  pagoId: string;
-  metodoPago: CuotaPension['metodoPago'];
-  numeroOperacion: string;
-  comprobanteNombre?: string;
-}): Promise<boolean> {
-  await mockDelay(400);
-  const pago = MOCK_PAGOS.find(p => p.id === data.pagoId);
-  if (pago) {
-    pago.estado = 'Pagado';
-    pago.fechaPago = new Date().toISOString().slice(0, 10);
-    pago.metodoPago = data.metodoPago;
-    pago.numeroOperacion = data.numeroOperacion;
-  }
-  return true;
 }

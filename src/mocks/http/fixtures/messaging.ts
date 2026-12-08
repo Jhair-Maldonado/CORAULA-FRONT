@@ -38,6 +38,7 @@ const STUDENT_ACCOUNTS: Readonly<Record<number, number>> = { 57: 980, 58: 981 };
 const CARLOS_USER_ID = 961;
 const GUARDIAN_USER_ID = 970;
 const GUARDIAN_NAME = 'Elena Arias Demo';
+const ADMIN_NAME = 'Dirección Escolar Demo';
 /** Término ficticio del filtro de palabras. */
 export const MOCK_BLOCKED_TERM = 'palabraprueba';
 
@@ -105,20 +106,30 @@ export function seedMessaging(storeNow: () => Date): MockMessaging {
   const openReported = messages.find(m => m.conversationId === 3 && m.senderRole === 'APODERADO')!;
   const resolvedReported = messages.find(m => m.conversationId === 1 && m.senderRole === 'DOCENTE')!;
   const reports: MessageReportResponse[] = [
-    { id: nextId(), messageId: openReported.id, conversationId: 3, reportedByUserId: CARLOS_USER_ID, reason: 'El mensaje no corresponde a la actividad.', status: 'OPEN', createdAt: at(5), resolvedByUserId: null, resolutionReason: null, resolvedAt: null },
-    { id: nextId(), messageId: resolvedReported.id, conversationId: 1, reportedByUserId: GUARDIAN_USER_ID, reason: 'Tono poco cordial en el mensaje.', status: 'RESOLVED', createdAt: at(40), resolvedByUserId: ADMIN_USER_ID, resolutionReason: 'Se conversó con las partes y se aclaró el mensaje.', resolvedAt: at(36) },
+    { id: nextId(), messageId: openReported.id, conversationId: 3, reportedByUserId: CARLOS_USER_ID, reason: 'El mensaje no corresponde a la actividad.', status: 'OPEN', createdAt: at(5), resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+      reporterName: 'Carlos Huamán Demo', reporterRole: 'DOCENTE', resolvedByName: null, studentName: 'Luis Arias Demo' },
+    { id: nextId(), messageId: resolvedReported.id, conversationId: 1, reportedByUserId: GUARDIAN_USER_ID, reason: 'Tono poco cordial en el mensaje.', status: 'RESOLVED', createdAt: at(40), resolvedByUserId: ADMIN_USER_ID, resolutionReason: 'Se conversó con las partes y se aclaró el mensaje.', resolvedAt: at(36),
+      reporterName: GUARDIAN_NAME, reporterRole: 'APODERADO', resolvedByName: ADMIN_NAME, studentName: 'Ana Arias Demo' },
   ];
   const term = (id: number, text: string, hoursAgo: number): ForbiddenTermResponse => ({ id, term: text, normalizedTerm: normalize(text), active: true, createdByUserId: ADMIN_USER_ID, createdAt: at(hoursAgo) });
   const terms = [term(1, MOCK_BLOCKED_TERM, 200), term(2, 'Frase de ejemplo', 100)];
   const alertOf = (over: Partial<MessagingAlertResponse> & Pick<MessagingAlertResponse, 'type' | 'userId' | 'detail' | 'createdAt'>): MessagingAlertResponse => ({
-    id: nextId(), conversationId: null, messageId: null, reportId: null, status: 'OPEN', resolvedByUserId: null, resolutionReason: null, resolvedAt: null, ...over,
+    id: nextId(), conversationId: null, messageId: null, reportId: null, status: 'OPEN', resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+    userName: null, userRole: null, resolvedByName: null, studentName: null, ...over,
   });
   const alerts: MessagingAlertResponse[] = [
-    alertOf({ type: 'MESSAGE_REPORTED', conversationId: 3, messageId: openReported.id, reportId: reports[0].id, userId: CARLOS_USER_ID, detail: reports[0].reason, createdAt: reports[0].createdAt }),
+    alertOf({ type: 'MESSAGE_REPORTED', conversationId: 3, messageId: openReported.id, reportId: reports[0].id, userId: CARLOS_USER_ID, detail: reports[0].reason, createdAt: reports[0].createdAt,
+      userName: 'Carlos Huamán Demo', userRole: 'DOCENTE', studentName: 'Luis Arias Demo' }),
     alertOf({ type: 'MESSAGE_REPORTED', conversationId: 1, messageId: resolvedReported.id, reportId: reports[1].id, userId: GUARDIAN_USER_ID, detail: reports[1].reason, createdAt: reports[1].createdAt,
-      status: 'RESOLVED', resolvedByUserId: ADMIN_USER_ID, resolutionReason: reports[1].resolutionReason, resolvedAt: reports[1].resolvedAt }),
-    alertOf({ type: 'BLOCKED_TERM', conversationId: 1, userId: GUARDIAN_USER_ID, detail: `${BLOCKED_DETAIL}${MOCK_BLOCKED_TERM}`, createdAt: at(8) }),
-    alertOf({ type: 'BLOCKED_TERM', conversationId: null, userId: 960, detail: `${BLOCKED_DETAIL}Frase de ejemplo`, createdAt: at(12) }),
+      status: 'RESOLVED', resolvedByUserId: ADMIN_USER_ID, resolutionReason: reports[1].resolutionReason, resolvedAt: reports[1].resolvedAt,
+      userName: GUARDIAN_NAME, userRole: 'APODERADO', resolvedByName: ADMIN_NAME, studentName: 'Ana Arias Demo' }),
+    alertOf({ type: 'BLOCKED_TERM', conversationId: 1, userId: GUARDIAN_USER_ID, detail: `${BLOCKED_DETAIL}${MOCK_BLOCKED_TERM}`, createdAt: at(8),
+      userName: GUARDIAN_NAME, userRole: 'APODERADO', studentName: 'Ana Arias Demo' }),
+    // Bloqueo al crear una conversación nueva: sin conversación ni alumno.
+    alertOf({ type: 'BLOCKED_TERM', conversationId: null, userId: 960, detail: `${BLOCKED_DETAIL}Frase de ejemplo`, createdAt: at(12), userName: 'Rosa Quispe Demo', userRole: 'DOCENTE' }),
+    // Alerta histórica huérfana y sin nombre ni rol (la bandeja muestra «No disponible»): sin reporte ni mensaje, el backend responde
+    // 409 ALERT_REPORT_NOT_AVAILABLE al resolverla.
+    alertOf({ type: 'MESSAGE_REPORTED', conversationId: 2, userId: 990, detail: 'Reporte antiguo de un mensaje ya eliminado.', createdAt: at(300) }),
   ];
   return { conversations, messages, reports, terms, alerts, supervisions: [], now: inHoursClock(storeNow), nextId };
 }
@@ -160,12 +171,22 @@ function viewOf(m: MockMessaging, message: MockStoredMessage, email: string | un
   return { ...message, reportedByMe: uid !== undefined && m.reports.some(r => r.messageId === message.id && r.status === 'OPEN' && r.reportedByUserId === uid) };
 }
 
+/** Participante (nombre y rol) de cualquier conversación sembrada, para completar los nombres de reportes y alertas nuevos. */
+function participantOf(m: MockMessaging, userId: number): ConversationParticipantResponse | undefined {
+  return m.conversations.flatMap(c => c.participants).find(p => p.userId === userId);
+}
+
+const studentNameOf = (m: MockMessaging, conversationId: number | null): string | null =>
+  conversationId === null ? null : m.conversations.find(c => c.id === conversationId)?.studentName ?? null;
+
 /** Alerta BLOCKED_TERM del intento bloqueado (el mensaje no se guarda). `conversationId` es null si fue al crear la conversación. */
 function recordBlocked(store: MockStore, term: ForbiddenTermResponse, userId: number, conversationId: number | null): void {
   const m = store.messaging;
+  const who = participantOf(m, userId);
   m.alerts.push({
     id: m.nextId(), type: 'BLOCKED_TERM', conversationId, messageId: null, reportId: null, userId, detail: `${BLOCKED_DETAIL}${term.term}`,
     status: 'OPEN', createdAt: store.now().toISOString(), resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+    userName: who?.fullName ?? null, userRole: who?.role ?? null, resolvedByName: null, studentName: studentNameOf(m, conversationId),
   });
 }
 
@@ -217,7 +238,7 @@ function resolveInto<T extends { id: number; status: ModerationStatusApi; resolv
   const item = items.find(x => x.id === id);
   if (!item) return fail(404, notFound[1], notFound[0]);
   if (item.status === 'RESOLVED') return fail(409, already[1], already[0]);
-  Object.assign(item, { status: 'RESOLVED', resolvedByUserId: ADMIN_USER_ID, resolutionReason: reason, resolvedAt: store.now().toISOString() });
+  Object.assign(item, { status: 'RESOLVED', resolvedByUserId: ADMIN_USER_ID, resolvedByName: ADMIN_NAME, resolutionReason: reason, resolvedAt: store.now().toISOString() });
   return ok(item);
 }
 
@@ -269,7 +290,7 @@ const moderationRoutes: MockRoute[] = [
         const report = reply.data as MessageReportResponse;
         // Cierra las alertas abiertas vinculadas, con el mismo motivo.
         for (const alert of store.messaging.alerts.filter(a => a.reportId === report.id && a.status === 'OPEN')) {
-          Object.assign(alert, { status: 'RESOLVED', resolvedByUserId: report.resolvedByUserId, resolutionReason: report.resolutionReason, resolvedAt: report.resolvedAt });
+          Object.assign(alert, { status: 'RESOLVED', resolvedByUserId: report.resolvedByUserId, resolvedByName: report.resolvedByName, resolutionReason: report.resolutionReason, resolvedAt: report.resolvedAt });
         }
       }
       return reply;
@@ -288,8 +309,21 @@ const moderationRoutes: MockRoute[] = [
   },
   {
     method: 'POST', pattern: `${MODERATION}/alerts/:id/resolve`, roles: ADMIN,
-    handler: ({ store, params, body }) =>
-      resolveInto(store, store.messaging.alerts, params.id, body, ['ALERT_NOT_FOUND', 'Alerta no encontrada.'], ['ALERT_ALREADY_RESOLVED', 'La alerta ya está resuelta.']),
+    handler: ({ store, params, body }) => {
+      // Una MESSAGE_REPORTED sin reporte o mensaje asociado no se puede cerrar: 409 y la alerta queda abierta (BACK #199).
+      const target = store.messaging.alerts.find(a => a.id === positiveInt(params.id));
+      if (target?.status === 'OPEN' && target.type === 'MESSAGE_REPORTED' && (target.reportId === null || target.messageId === null)) {
+        return fail(409, 'El mensaje reportado ya no está disponible.', 'ALERT_REPORT_NOT_AVAILABLE');
+      }
+      const reply = resolveInto(store, store.messaging.alerts, params.id, body, ['ALERT_NOT_FOUND', 'Alerta no encontrada.'], ['ALERT_ALREADY_RESOLVED', 'La alerta ya está resuelta.']);
+      if (reply.status === 200) {
+        const alert = reply.data as MessagingAlertResponse;
+        // MESSAGE_REPORTED: cierra también su reporte abierto, con el mismo actor, motivo e instante.
+        const report = alert.type === 'MESSAGE_REPORTED' ? store.messaging.reports.find(r => r.id === alert.reportId && r.status === 'OPEN') : undefined;
+        if (report) Object.assign(report, { status: 'RESOLVED', resolvedByUserId: alert.resolvedByUserId, resolvedByName: alert.resolvedByName, resolutionReason: alert.resolutionReason, resolvedAt: alert.resolvedAt });
+      }
+      return reply;
+    },
   },
   {
     method: 'POST', pattern: `${MODERATION}/conversations/:id/supervise`, roles: ADMIN,
@@ -435,11 +469,14 @@ export const messagingRoutes: MockRoute[] = [
       const report: MessageReportResponse = {
         id: m.nextId(), messageId: message.id, conversationId: found.id, reportedByUserId: userIdOf(session!.email)!, reason, status: 'OPEN',
         createdAt: store.now().toISOString(), resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+        reporterName: participantOf(m, userIdOf(session!.email)!)?.fullName ?? null, reporterRole: participantOf(m, userIdOf(session!.email)!)?.role ?? null,
+        resolvedByName: null, studentName: found.studentName,
       };
       m.reports.push(report);
       m.alerts.push({
         id: m.nextId(), type: 'MESSAGE_REPORTED', conversationId: found.id, messageId: message.id, reportId: report.id, userId: report.reportedByUserId, detail: reason,
         status: 'OPEN', createdAt: report.createdAt, resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+        userName: report.reporterName, userRole: report.reporterRole, resolvedByName: null, studentName: found.studentName,
       });
       return ok(report, 201);
     },

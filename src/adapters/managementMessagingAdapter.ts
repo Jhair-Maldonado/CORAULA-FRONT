@@ -2,21 +2,40 @@
  * Moderación de la mensajería para la Dirección (FRONT #188): del contrato de `/v1/management/messaging/*` al modelo de las vistas.
  * Funciones puras. Ningún campo visible expone ids, enums crudos ni fechas ISO (R8): fechas es-PE en America/Lima y estados traducidos.
  *
- * DECISION(#188): la bandeja muestra lo mínimo que el backend entrega (fecha, motivo o detalle, estado, tipo y la acción de leer la
- * conversación); no muestra quién reportó ni quién escribió, porque las vistas solo traen ids de usuario. Nombres, extracto del mensaje y
- * asunto o alumno quedan como pendiente del backend (ver `docs/modulos/admin-mensajeria.md`).
+ * DECISION(#188, #199): la bandeja muestra quién reportó o escribió (nombre y rol), el alumno de la conversación, quién resolvió, el
+ * motivo o detalle, el estado y la acción de leer la conversación. Los nombres vienen del backend (BACK #199); si faltan se usa el
+ * texto «No disponible», nunca un id. Los listados no traen el contenido del mensaje: el texto solo se ve en la lectura supervisada.
  */
 import { formatLimaDateTime } from '@/services/padres/guardianIncidentsService';
 import { toThreadHeader, toThreadMessages, type MessageView, type ThreadHeader } from '@/adapters/messagingAdapter';
 import type {
   ConversationMessageResponse, ConversationSummaryResponse, ForbiddenTermResponse, MessageReportResponse, MessagingAlertResponse,
-  MessagingAlertTypeApi, ModerationStatusApi, PagedMessagingResponse,
+  MessagingAlertTypeApi, ModerationRoleApi, ModerationStatusApi, PagedMessagingResponse,
 } from '@/types/messagingApi';
 
 export { REASON_MAX, TERM_MAX } from '@/types/messagingApi';
 
 export const STATUS_LABELS: Record<ModerationStatusApi, string> = { OPEN: 'Abierto', RESOLVED: 'Resuelto' };
 export const ALERT_TYPE_LABELS: Record<MessagingAlertTypeApi, string> = { BLOCKED_TERM: 'Término bloqueado', MESSAGE_REPORTED: 'Mensaje reportado' };
+
+export const MODERATION_ROLE_LABELS: Record<ModerationRoleApi, string> = {
+  ADMINISTRADOR: 'Administrador', DIRECTIVO: 'Directivo', DOCENTE: 'Docente', APODERADO: 'Apoderado', ESTUDIANTE: 'Estudiante',
+};
+
+/** Texto de un nombre ausente o vacío; nunca se sustituye por un id. */
+export const UNAVAILABLE_LABEL = 'No disponible';
+/** Alumno de una alerta sin conversación (bloqueo al crear una conversación nueva): no hay alumno que mostrar. */
+export const NOT_APPLICABLE_LABEL = 'No aplica';
+/** Aviso de una alerta de mensaje reportado sin reporte o mensaje (histórica): no se puede resolver. */
+export const UNAVAILABLE_NOTICE = 'El mensaje reportado ya no está disponible.';
+
+const nameOrFallback = (name: string | null | undefined): string => name?.trim() || UNAVAILABLE_LABEL;
+
+/** «María Paz · Apoderado»; solo el nombre si falta el rol; «No disponible» si falta el nombre. */
+function personLabel(name: string | null | undefined, role: ModerationRoleApi | null | undefined): string {
+  const who = nameOrFallback(name);
+  return role ? `${who} · ${MODERATION_ROLE_LABELS[role]}` : who;
+}
 
 /** Filtro de estado de las bandejas; «Abiertos» es el predeterminado (D5). */
 export type ModerationFilter = 'OPEN' | 'RESOLVED' | 'ALL';
@@ -38,10 +57,11 @@ export interface ResolveAction {
   label: string;
 }
 
-/** Texto «Resuelto el 06/10/2026 10:05. Motivo: …» de una fila resuelta; null si sigue abierta. */
-function resolutionLabel(item: { status: ModerationStatusApi; resolutionReason: string | null; resolvedAt: string | null }): string | null {
+/** Texto «Resuelto por Dirección Escolar el 06/10/2026 10:05. Motivo: …» de una fila resuelta; null si sigue abierta. Sin nombre, omite «por …». */
+function resolutionLabel(item: { status: ModerationStatusApi; resolutionReason: string | null; resolvedAt: string | null; resolvedByName?: string | null }): string | null {
   if (item.status !== 'RESOLVED') return null;
-  const when = item.resolvedAt ? `Resuelto el ${formatLimaDateTime(item.resolvedAt)}.` : 'Resuelto.';
+  const by = item.resolvedByName?.trim() ? ` por ${item.resolvedByName.trim()}` : '';
+  const when = item.resolvedAt ? `Resuelto${by} el ${formatLimaDateTime(item.resolvedAt)}.` : `Resuelto${by}.`;
   return item.resolutionReason ? `${when} Motivo: ${item.resolutionReason}` : when;
 }
 
@@ -49,6 +69,10 @@ function resolutionLabel(item: { status: ModerationStatusApi; resolutionReason: 
 export interface ReportRow {
   id: number;
   dateLabel: string;
+  /** Quien reportó: nombre y rol. */
+  reporterLabel: string;
+  /** Alumno de la conversación. */
+  studentLabel: string;
   /** Motivo escrito por quien reportó. */
   reason: string;
   statusLabel: string;
@@ -65,6 +89,8 @@ export function toReportRow(report: MessageReportResponse): ReportRow {
   return {
     id: report.id,
     dateLabel: formatLimaDateTime(report.createdAt),
+    reporterLabel: personLabel(report.reporterName, report.reporterRole),
+    studentLabel: nameOrFallback(report.studentName),
     reason: report.reason,
     statusLabel: STATUS_LABELS[report.status],
     resolved: report.status === 'RESOLVED',
@@ -80,6 +106,12 @@ export interface AlertRow {
   id: number;
   dateLabel: string;
   typeLabel: string;
+  /** Resolver la alerta cierra también su reporte (mensaje reportado); false en término bloqueado. */
+  closesReport: boolean;
+  /** Quien intentó enviar (término bloqueado) o quien reportó (mensaje reportado): nombre y rol. */
+  userLabel: string;
+  /** Alumno de la conversación; «No aplica» si la alerta no tiene conversación. */
+  studentLabel: string;
   /** Motivo del denunciante (mensaje reportado) o intento bloqueado con su término. */
   detail: string;
   statusLabel: string;
@@ -91,15 +123,20 @@ export interface AlertRow {
   /** Mensaje reportado, solo en alertas de mensaje reportado. */
   messageId: number | null;
   resolveAction: ResolveAction | null;
+  /** Aviso en lugar del botón cuando la alerta abierta no se puede resolver (huérfana); null en los demás casos. */
+  unavailableNotice: string | null;
 }
 
+/** Alerta de mensaje reportado sin reporte o mensaje asociado: el backend responde siempre 409 ALERT_REPORT_NOT_AVAILABLE. */
+const isOrphan = (alert: MessagingAlertResponse): boolean => alert.type === 'MESSAGE_REPORTED' && (alert.reportId === null || alert.messageId === null);
+
 /**
- * DECISION(#188, D2): en una alerta de mensaje reportado la acción es «Resolver reporte» (cierra el reporte y, con él, la alerta);
- * «Resolver alerta» aplica al término bloqueado y a una alerta de mensaje reportado sin reporte (huérfana) que siga abierta.
+ * DECISION(#199): revierte D2 de #188. Toda alerta abierta se resuelve con `POST .../alerts/{id}/resolve` («Resolver alerta»): el backend
+ * cierra también el reporte abierto de una alerta MESSAGE_REPORTED. Excepción: una MESSAGE_REPORTED huérfana (sin reporte o mensaje) no
+ * se puede cerrar (pendiente BACK), así que se oculta el botón y se avisa en la fila.
  */
 function alertAction(alert: MessagingAlertResponse): ResolveAction | null {
-  if (alert.status !== 'OPEN') return null;
-  if (alert.type === 'MESSAGE_REPORTED' && alert.reportId !== null) return { kind: 'report', targetId: alert.reportId, label: 'Resolver reporte' };
+  if (alert.status !== 'OPEN' || isOrphan(alert)) return null;
   return { kind: 'alert', targetId: alert.id, label: 'Resolver alerta' };
 }
 
@@ -108,6 +145,9 @@ export function toAlertRow(alert: MessagingAlertResponse): AlertRow {
     id: alert.id,
     dateLabel: formatLimaDateTime(alert.createdAt),
     typeLabel: ALERT_TYPE_LABELS[alert.type],
+    closesReport: alert.type === 'MESSAGE_REPORTED',
+    userLabel: personLabel(alert.userName, alert.userRole),
+    studentLabel: alert.conversationId === null ? NOT_APPLICABLE_LABEL : nameOrFallback(alert.studentName),
     detail: alert.detail,
     statusLabel: STATUS_LABELS[alert.status],
     resolved: alert.status === 'RESOLVED',
@@ -116,6 +156,7 @@ export function toAlertRow(alert: MessagingAlertResponse): AlertRow {
     canSupervise: alert.conversationId !== null,
     messageId: alert.messageId,
     resolveAction: alertAction(alert),
+    unavailableNotice: alert.status === 'OPEN' && isOrphan(alert) ? UNAVAILABLE_NOTICE : null,
   };
 }
 

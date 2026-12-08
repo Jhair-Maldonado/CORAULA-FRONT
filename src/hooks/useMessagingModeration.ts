@@ -6,10 +6,13 @@ import {
   type AlertRow, type ModerationFilter, type ReportRow, type ResolveAction, type RowsPage, type TermRow,
 } from '@/adapters/managementMessagingAdapter';
 import {
-  MODERATION_PAGE_SIZE, managementMessagingErrorMessage, managementMessagingHttpStatus, managementMessagingService,
-  type ManagementMessagingAction,
+  MODERATION_PAGE_SIZE, managementMessagingErrorCode, managementMessagingErrorMessage, managementMessagingHttpStatus, managementMessagingService,
+  type ManagementMessagingAction, type ManagementMessagingErrorCode,
 } from '@/services/management/managementMessagingService';
 import type { ForbiddenTermResponse, MessageReportResponse, MessagingAlertResponse, ModerationStatusApi, PagedMessagingResponse } from '@/types/messagingApi';
+
+/** Códigos 409 tras los cuales la lista mostrada ya no refleja el estado real. */
+const STALE_CODES: ReadonlySet<string> = new Set<ManagementMessagingErrorCode>(['REPORT_ALREADY_RESOLVED', 'ALERT_ALREADY_RESOLVED', 'ALERT_REPORT_NOT_AVAILABLE']);
 
 interface InboxResult<T> { key: string; page?: PagedMessagingResponse<T>; error?: string; status?: number }
 
@@ -24,7 +27,10 @@ export interface UseModerationInbox<Row> {
   /** El backend respondió 403: se muestra el estado de acceso denegado. */
   forbidden: boolean;
   data: RowsPage<Row> | null;
-  /** Resuelve la fila con un motivo; devuelve null si quedó resuelta (y recarga la lista) o el mensaje de error. */
+  /**
+   * Resuelve la fila con un motivo; devuelve null si quedó resuelta (y recarga la lista) o el mensaje de error. Si el 409 indica que la
+   * lista está desactualizada (ya resuelto o alerta sin reporte), también recarga; el modal sigue abierto mostrando el mensaje.
+   */
   resolve: (action: ResolveAction, reason: string) => Promise<string | null>;
 }
 
@@ -74,6 +80,7 @@ function useModerationInbox<T, Row>(
       setRevision(n => n + 1);
       return null;
     } catch (error) {
+      if (STALE_CODES.has(managementMessagingErrorCode(error) ?? '')) setRevision(n => n + 1);
       return managementMessagingErrorMessage(error, target.kind === 'report' ? 'resolveReport' : 'resolveAlert');
     }
   }, [resolveOne]);
@@ -88,10 +95,9 @@ const fetchReports = (status: ModerationStatusApi | undefined, page: number, sig
   managementMessagingService.listReports({ status, page, size: MODERATION_PAGE_SIZE }, signal);
 const fetchAlerts = (status: ModerationStatusApi | undefined, page: number, signal: AbortSignal) =>
   managementMessagingService.listAlerts({ status, page, size: MODERATION_PAGE_SIZE }, signal);
-// Los reportes solo se resuelven como reporte; en alertas, «reporte» (D2) o «alerta» según el tipo.
+// Reportes: siempre `reports/{id}/resolve`. Alertas: siempre `alerts/{id}/resolve` (DECISION(#199): el backend cierra también el reporte).
 const resolveReportOnly = (target: ResolveAction, reason: string) => managementMessagingService.resolveReport(target.targetId, reason);
-const resolveFromAlerts = (target: ResolveAction, reason: string) =>
-  target.kind === 'report' ? managementMessagingService.resolveReport(target.targetId, reason) : managementMessagingService.resolveAlert(target.targetId, reason);
+const resolveFromAlerts = (target: ResolveAction, reason: string) => managementMessagingService.resolveAlert(target.targetId, reason);
 
 /**
  * Bandeja de reportes de mensajes (`GET /v1/management/messaging/reports`; resolver: `POST .../reports/{id}/resolve`).
@@ -102,8 +108,8 @@ export function useMessagingReports(canRead: boolean): UseModerationInbox<Report
 }
 
 /**
- * Bandeja de alertas (`GET /v1/management/messaging/alerts`). Resolver una alerta de mensaje reportado resuelve el reporte
- * (`POST .../reports/{id}/resolve`, que cierra también la alerta); una de término bloqueado, la alerta (`POST .../alerts/{id}/resolve`).
+ * Bandeja de alertas (`GET /v1/management/messaging/alerts`). Toda alerta se resuelve con `POST .../alerts/{id}/resolve`; en
+ * una de mensaje reportado el backend cierra también su reporte (BACK #199).
  * Sin `canRead` no hace ninguna petición.
  */
 export function useMessagingAlerts(canRead: boolean): UseModerationInbox<AlertRow> {

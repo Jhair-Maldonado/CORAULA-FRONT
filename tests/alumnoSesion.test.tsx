@@ -129,13 +129,13 @@ for (const [role, portal] of [['DOCENTE', '/docente'], ['APODERADO', '/padre'], 
 }
 
 test('ESTUDIANTE ve el contenido y el nombre y la sección salen de GET /v1/student/me', async () => {
-  // Una vista que aún usa datos de demostración (materiales, #52): conserva el aviso. Inicio, horario, asistencia y calificaciones ya no lo muestran (#171 a #174).
+  // Todas las rutas del portal ya leen datos reales (#171 a #174, #187 y #52): ninguna muestra el aviso de módulo en construcción.
   await inPortal({ token: 'ESTUDIANTE', me: meOk, pathname: '/alumno/materiales' }, run => {
     assert.match(run.text, /contenido-del-portal/);
     assert.match(run.text, /Luz Prueba Demo/);
     assert.match(run.text, /5\.° de Secundaria · Sección B/);
     assert.match(run.text, /Cambiar contraseña/);
-    assert.match(run.text, /Módulo en construcción.*de demostración/);
+    assert.doesNotMatch(run.text, /Módulo en construcción/);
     assert.ok(!run.text.includes('Ana Torres'));
     assert.deepEqual(run.navigations, []);
     // La campana del navbar consulta su contador una vez; el resto del portal solo lee el perfil.

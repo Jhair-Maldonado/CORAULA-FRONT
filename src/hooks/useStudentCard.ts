@@ -18,12 +18,14 @@ export interface StudentCard<T> {
  * que se cancela al desmontar, al cambiar `loadKey` o al reintentar. El error se traduce a un mensaje propio
  * (`studentReadErrorMessage`), nunca al texto del servidor.
  * @param loadKey Cambia cuando la consulta debe repetirse sola (p. ej. al cambiar de mes).
+ * @param describeError Traductor propio del error; si falta se usa `studentReadErrorMessage(error, subject)`.
  */
-export function useStudentCard<T>(enabled: boolean, subject: StudentReadSubject, load: (signal: AbortSignal) => Promise<T>, loadKey = ''): StudentCard<T> {
+export function useStudentCard<T>(enabled: boolean, subject: StudentReadSubject, load: (signal: AbortSignal) => Promise<T>, loadKey = '', describeError?: (error: unknown) => string): StudentCard<T> {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ revision: number; loadKey: string; state: CardState<T> } | null>(null);
   const loadRef = useRef(load);
-  useEffect(() => { loadRef.current = load; });
+  const describeRef = useRef(describeError);
+  useEffect(() => { loadRef.current = load; describeRef.current = describeError; });
 
   useEffect(() => {
     if (!enabled) return;
@@ -32,7 +34,7 @@ export function useStudentCard<T>(enabled: boolean, subject: StudentReadSubject,
       data => { if (!controller.signal.aborted) setResult({ revision, loadKey, state: { status: 'ready', data } }); },
       (error: unknown) => {
         if (controller.signal.aborted || isCancel(error)) return;
-        setResult({ revision, loadKey, state: { status: 'error', message: studentReadErrorMessage(error, subject) } });
+        setResult({ revision, loadKey, state: { status: 'error', message: describeRef.current ? describeRef.current(error) : studentReadErrorMessage(error, subject) } });
       },
     );
     return () => controller.abort();

@@ -28,7 +28,7 @@ function requestId(value: number): number {
 
 function invalid(): never { throw new Error('La respuesta de materiales no coincide con el contrato.'); }
 
-/** Teacher-side file check (own copy; the shared materialesService validation is not used). */
+/** Teacher-side file check against the BACK #53 rules in classMaterialsContract. */
 export function materialFileError(file: Pick<File, 'name' | 'size' | 'type'> | null | undefined): string | null {
   if (!file) return 'Selecciona un archivo.';
   const name = file.name.slice(Math.max(file.name.lastIndexOf('/'), file.name.lastIndexOf('\\')) + 1).trim();

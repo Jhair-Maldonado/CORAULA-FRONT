@@ -12,7 +12,6 @@ export * from './alumnos';
 export * from './docentes';
 export * from './cursos';
 export * from './padre';
-export * from './alumno';
 
 export interface User {
   id: string;

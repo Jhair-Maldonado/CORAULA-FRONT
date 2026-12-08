@@ -1,349 +1,179 @@
 'use client';
 
-import React, { useMemo, useEffect, useState } from 'react';
+import React from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { ArrowReloadHorizontalIcon, ChartHistogramIcon, CheckmarkBadge01Icon, Task01Icon } from 'hugeicons-react';
 import {
-  Clock01Icon,
-  ChartHistogramIcon,
-  CheckmarkBadge01Icon,
-  Task01Icon,
-  RefreshIcon,
-  ArrowRight01Icon,
-  Alert01Icon,
-} from 'hugeicons-react';
-import {
-  AreaChart,
-  Area,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  ReferenceLine,
-  ReferenceArea,
-} from 'recharts';
-import { ResumenDashboardPadre } from '@/types/padre';
+  attendancePercentOrNull, canRetryMessage, formatAverage, latestGradeKpis, latestReportCard,
+} from '@/adapters/guardianHomeAdapter';
+import type { GuardianAttendanceRecentState } from '@/hooks/useGuardianAttendanceMonth';
+import type { PublishedReportsState } from '@/hooks/useGuardianPublishedReports';
+import type { RecentIncidentsState } from '@/hooks/useGuardianRecentIncidents';
+import { EstadoHoyCard } from '../../justificacion/component/estadoHoyCard';
+import { IncidenciaCard } from '../../incidencias/component/incidenciaCard';
+import { BloqueCarga, BloqueError, BloqueVacio, ENLACE_PANEL } from './bloquesEstado';
+import { TarjetaEvolucion } from './graficoEvolucion';
 
-const MOCK_HISTORIAL = [
-  { name: '1 Bim', promedio: 14.5 },
-  { name: '2 Bim', promedio: 15.2 },
-  { name: '3 Bim', promedio: 13.8 },
-  { name: '4 Bim', promedio: 16.1 },
-];
-
-// Ruta de hoy (mock — reemplaza por resumen.rutaHoy cuando venga del backend)
-const RUTA_HOY = [
-  { horaInicio: '08:00', horaFin: '09:30', curso: 'Comunicación',       aula: 'Aula 104',       docente: 'Prof. Ana Soto' },
-  { horaInicio: '09:30', horaFin: '11:00', curso: 'Matemáticas',        aula: 'Aula 104',       docente: 'Prof. Luis Vega' },
-  { horaInicio: '11:00', horaFin: '11:30', curso: 'Recreo',             aula: 'Patio Principal' },
-  { horaInicio: '11:30', horaFin: '13:00', curso: 'Ciencias Naturales', aula: 'Laboratorio 2' },
-];
-
-interface TabResumenProps {
-  resumen: ResumenDashboardPadre;
+export interface TabResumenProps {
+  reports: PublishedReportsState;
+  attendance: GuardianAttendanceRecentState;
+  incidents: RecentIncidentsState;
 }
 
-// Tooltip custom minimalista
-const CustomTooltip = ({ active, payload, label }: any) => {
-  if (!active || !payload?.length) return null;
-  const v = payload[0].value as number;
-  const ref = v >= 14 ? 'Buen rendimiento' : v >= 11 ? 'En proceso' : 'En riesgo';
+const KPI = 'flex items-center gap-3 rounded-2xl border border-line bg-neutral p-3 sm:p-4';
+const KPI_ICON = 'flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-line bg-white text-ink shadow-sm';
+const KPI_LABEL = 'mb-0.5 text-[9px] font-bold uppercase tracking-wider text-muted';
+
+function KpiReintento({ onRetry }: { onRetry?: () => void }) {
   return (
-    <div className="rounded-xl bg-white px-3 py-2 shadow-md border border-line">
-      <p className="text-[9px] font-bold text-muted uppercase tracking-wider">{label}</p>
-      <p className="text-[11px] font-black text-ink">{v.toFixed(1)} / 20</p>
-      <p className="text-[9px] text-muted mt-0.5">{ref}</p>
+    <div className="min-w-0">
+      <p className="text-xs font-black text-ink">Sin dato</p>
+      {onRetry && (
+        <button type="button" onClick={onRetry} className="mt-0.5 inline-flex items-center gap-1 text-[9px] font-bold text-accent underline">
+          <ArrowReloadHorizontalIcon size={10} aria-hidden="true" /> Reintentar
+        </button>
+      )}
     </div>
   );
-};
+}
 
-export function TabResumen({ resumen }: TabResumenProps) {
-  const hijo = resumen.hijo?.[0];
-
-  // Reloj vivo cada 30s
-  const [ahora, setAhora] = useState(() => new Date());
-  useEffect(() => {
-    const t = setInterval(() => setAhora(new Date()), 30_000);
-    return () => clearInterval(t);
-  }, []);
-
-  const minutosActuales = ahora.getHours() * 60 + ahora.getMinutes();
-
-  const { cursoActual, proximoCurso, minutosParaProximo } = useMemo(() => {
-    const conMin = RUTA_HOY.map((r) => {
-      const [hI, mI] = r.horaInicio.split(':').map(Number);
-      const [hF, mF] = r.horaFin.split(':').map(Number);
-      return { ...r, inicio: hI * 60 + mI, fin: hF * 60 + mF };
-    });
-    const actual = conMin.find((r) => minutosActuales >= r.inicio && minutosActuales <= r.fin) || null;
-    const proximo = actual ? null : conMin.find((r) => r.inicio > minutosActuales) || null;
-    const minutos = proximo ? proximo.inicio - minutosActuales : null;
-    return { cursoActual: actual, proximoCurso: proximo, minutosParaProximo: minutos };
-  }, [minutosActuales]);
-
-  // Estado vacío
-  if (!hijo) {
-    return (
-      <div className="bg-white rounded-2xl border border-line p-10 shadow-sm flex flex-col items-center justify-center text-center">
-        <div className="w-12 h-12 rounded-full bg-neutral flex items-center justify-center text-muted mb-3">
-          <Alert01Icon size={20} />
-        </div>
-        <h3 className="text-[11px] font-black text-ink uppercase tracking-wider mb-1">
-          Sin datos disponibles
-        </h3>
-        <p className="text-[10px] text-muted">Aún no hay información de este estudiante.</p>
-      </div>
-    );
-  }
-
-  const asistenciaHoy = hijo.asistenciaHoy; // true | false | undefined
-  const horaEntrada = hijo.horaEntrada;      // "08:03" opcional
-
-  // Tendencia del último bimestre
-  const ultimo = MOCK_HISTORIAL[MOCK_HISTORIAL.length - 1];
-  const penultimo = MOCK_HISTORIAL[MOCK_HISTORIAL.length - 2];
-  const delta = ultimo.promedio - penultimo.promedio;
-
+/** Promedio simple del último bimestre publicado (referencial). */
+function KpiPromedio({ reports }: { reports: PublishedReportsState }) {
+  const loading = reports.status === 'loading';
+  const failed = reports.status === 'error';
+  const kpis = latestGradeKpis(reports.entries);
+  const retry = failed && reports.retryable ? reports.reload : undefined;
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-      {/* ============ Izquierda: Timeline ============ */}
-      <div className="lg:col-span-5 flex flex-col">
-        <div className="flex items-center gap-2 mb-6">
-          <div className="w-8 h-8 rounded-full bg-accent-soft text-accent flex items-center justify-center">
-            <Clock01Icon size={18} />
-          </div>
-          <h3 className="text-[11px] font-black text-ink uppercase tracking-wider">Ruta de Hoy</h3>
-          {cursoActual && (
-            <span className="ml-auto text-[9px] font-bold text-accent bg-accent-soft px-2 py-0.5 rounded-full">
-              ● Ahora
-            </span>
-          )}
-        </div>
-
-        <div className="relative pl-6 border-l-2 border-line space-y-6 flex-1">
-          {RUTA_HOY.map((item, i) => {
-            const [hI, mI] = item.horaInicio.split(':').map(Number);
-            const [hF, mF] = item.horaFin.split(':').map(Number);
-            const inicio = hI * 60 + mI;
-            const fin = hF * 60 + mF;
-            const esActual = minutosActuales >= inicio && minutosActuales <= fin;
-            const esPasado = fin < minutosActuales;
-
-            return (
-              <div key={i} className={`relative ${esPasado ? 'opacity-50' : ''}`}>
-                <span
-                  className={`absolute -left-[31px] top-1 w-3 h-3 rounded-full ring-4 ring-white ${
-                    esActual
-                      ? 'bg-success animate-pulse'
-                      : esPasado
-                      ? 'bg-line'
-                      : item.curso === 'Recreo'
-                      ? 'bg-[#FEF3C7]'
-                      : 'bg-accent-soft'
-                  }`}
-                />
-                <div>
-                  <span
-                    className={`text-[9px] font-bold mb-1 block uppercase ${
-                      esActual ? 'text-success-ink' : esPasado ? 'text-muted' : item.curso === 'Recreo' ? 'text-warning-ink' : 'text-accent'
-                    }`}
-                  >
-                    {item.horaInicio} - {item.horaFin}
-                  </span>
-                  <h4 className={`text-[10px] font-bold ${esPasado ? 'text-muted' : 'text-ink'}`}>
-                    {item.curso}
-                  </h4>
-                  <p className="text-[9px] font-medium text-muted mt-1">
-                    {item.aula}
-                    {item.docente ? ` • ${item.docente}` : ''}
-                  </p>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-
-        {/* Próximo curso / aviso */}
-        {proximoCurso && minutosParaProximo !== null && (
-          <div className="mt-4 flex items-center gap-2 text-[9px]">
-            <ArrowRight01Icon size={12} className="text-accent shrink-0" />
-            <span className="font-bold text-muted uppercase tracking-wider">Próximo:</span>
-            <span className="font-bold text-ink truncate">{proximoCurso.curso}</span>
-            <span className="text-muted">· en {minutosParaProximo} min</span>
+    <div className={KPI}>
+        <div className={KPI_ICON}><ChartHistogramIcon size={16} aria-hidden="true" /></div>
+        {loading ? <BloqueCarga etiqueta="Cargando promedio" className="h-8" /> : failed ? <KpiReintento onRetry={retry} /> : (
+          <div className="min-w-0">
+            <p className={KPI_LABEL}>Promedio</p>
+            {kpis.status === 'ok' && kpis.average !== null ? (
+              <p className="truncate text-xs font-black text-ink">{formatAverage(kpis.average)} <span className="text-[9px] font-semibold text-muted">/ 20</span></p>
+            ) : (
+              <p className="text-xs font-black text-ink">Sin dato</p>
+            )}
+            <p className="mt-0.5 text-[8px] font-bold text-muted">
+              {kpis.status === 'none' ? 'Sin libretas publicadas' : kpis.bimestreLabel}
+            </p>
           </div>
         )}
+    </div>
+  );
+}
 
-        {/* Asistencia de hoy — sutil */}
-        <div className="mt-4 flex items-center gap-2">
-          <span
-            className={`w-2 h-2 rounded-full shrink-0 ${
-              asistenciaHoy === true
-                ? 'bg-success'
-                : asistenciaHoy === false
-                ? 'bg-red-500'
-                : 'bg-line'
-            }`}
-          />
-          <p className="text-[9px] font-bold uppercase tracking-wider text-muted">
-            Asistencia hoy:{' '}
-            <span className="text-ink">
-              {asistenciaHoy === true
-                ? `Presente${horaEntrada ? ` · entró ${horaEntrada}` : ''}`
-                : asistenciaHoy === false
-                ? 'Ausente'
-                : 'Pendiente'}
-            </span>
-          </p>
+/** Cursos con nota menor que 11 en el último bimestre publicado. */
+function KpiRiesgo({ reports }: { reports: PublishedReportsState }) {
+  const loading = reports.status === 'loading';
+  const failed = reports.status === 'error';
+  const kpis = latestGradeKpis(reports.entries);
+  const retry = failed && reports.retryable ? reports.reload : undefined;
+  const riesgo = kpis.status === 'ok' && kpis.atRisk > 0;
+  return (
+      <div className={`relative ${KPI} ${riesgo ? 'border-accent/30 bg-accent-soft' : ''}`}>
+        <div className={`${KPI_ICON} ${riesgo ? 'border-accent/30 text-accent' : ''}`}><Task01Icon size={16} aria-hidden="true" /></div>
+        {loading ? <BloqueCarga etiqueta="Cargando cursos en riesgo" className="h-8" /> : failed ? <KpiReintento onRetry={retry} /> : (
+          <div className="min-w-0">
+            <p className={`${KPI_LABEL} ${riesgo ? 'text-accent' : ''}`}>Cursos en riesgo</p>
+            <p className={`text-xs font-black ${riesgo ? 'text-accent' : 'text-ink'}`}>{kpis.status === 'ok' ? kpis.atRisk : 'Sin dato'}</p>
+            {riesgo && <p className="mt-0.5 text-[8px] font-bold text-accent">Requiere atención</p>}
+          </div>
+        )}
+      </div>
+  );
+}
+
+/** Indicador de asistencia de los últimos 30 días (asistencias sobre sesiones registradas). */
+function KpiAsistencia({ attendance }: { attendance: GuardianAttendanceRecentState }) {
+  const percent = attendancePercentOrNull(attendance.summary);
+  return (
+    <div className={KPI}>
+      <div className={KPI_ICON}><CheckmarkBadge01Icon size={16} aria-hidden="true" /></div>
+      {attendance.loading ? <BloqueCarga etiqueta="Cargando asistencia" className="h-8" /> : attendance.error ? (
+        // El reintento de la asistencia está en el bloque de estado de hoy: aquí solo «Sin dato», para no duplicarlo.
+        <KpiReintento />
+      ) : (
+        <div className="min-w-0">
+          <p className={KPI_LABEL}>Asistencia</p>
+          <p className="text-xs font-black text-ink">{percent !== null ? `${percent}%` : 'Sin registros'}</p>
+          <p className="mt-0.5 text-[8px] font-bold text-muted">Últimos 30 días</p>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** Tarjeta de la libreta más reciente: «Bimestre 3 publicado el 09/10/2026» o «Aún no hay libretas publicadas». */
+function TarjetaLibreta({ reports }: { reports: PublishedReportsState }) {
+  const card = latestReportCard(reports.published);
+  let body: React.ReactNode;
+  if (reports.status === 'loading' && reports.published.length === 0) body = <BloqueCarga etiqueta="Cargando libreta" className="h-12" />;
+  else if (reports.status === 'error') body = <BloqueError compact message={reports.error ?? ''} onRetry={reports.retryable ? reports.reload : undefined} />;
+  else if (!card) body = <p className="text-[11px] font-semibold text-muted">Aún no hay libretas publicadas</p>;
+  else body = <p className="text-[11px] font-semibold text-ink">{card.label} publicado el {card.publishedOn}</p>;
+  return (
+    <section aria-label="Libreta" className="rounded-2xl border border-line bg-white p-4 shadow-sm">
+      <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-ink">Libreta</h3>
+      {body}
+      <div className="mt-3"><Link href="/padre/libreta" className={ENLACE_PANEL}>Ver libreta</Link></div>
+    </section>
+  );
+}
+
+/** Últimas incidencias (hasta 3) de los últimos 30 días, con enlace al listado completo. */
+function TarjetaIncidencias({ incidents, onOpen }: { incidents: RecentIncidentsState; onOpen: () => void }) {
+  let body: React.ReactNode;
+  if (incidents.loading) body = <BloqueCarga etiqueta="Cargando incidencias" className="h-24" />;
+  else if (incidents.error) body = <BloqueError compact message={incidents.error} onRetry={canRetryMessage(incidents.error) ? incidents.reload : undefined} />;
+  else if (incidents.items.length === 0) body = <BloqueVacio titulo="Sin incidencias" detalle="No hay incidencias en los últimos 30 días." />;
+  else body = <ul className="space-y-3">{incidents.items.map(item => <IncidenciaCard key={item.id} incident={item} onSelect={onOpen} />)}</ul>;
+  const total = incidents.total;
+  return (
+    <section aria-label="Incidencias recientes" className="rounded-2xl border border-line bg-white p-4 shadow-sm">
+      <h3 className="mb-2 text-[10px] font-bold uppercase tracking-wider text-ink">Incidencias recientes</h3>
+      {body}
+      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+        {!incidents.loading && !incidents.error && total > 0
+          ? <span className="text-[10px] font-semibold text-muted">{total} {total === 1 ? 'incidencia' : 'incidencias'} en los últimos 30 días</span>
+          : <span />}
+        <Link href="/padre/incidencias" className={ENLACE_PANEL}>Ver todas las incidencias</Link>
+      </div>
+    </section>
+  );
+}
+
+/** Resumen general del hijo activo: estado de hoy, libreta, incidencias, indicadores y evolución por bimestre. */
+export function TabResumen({ reports, attendance, incidents }: TabResumenProps) {
+  const router = useRouter();
+  return (
+    <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
+      <div className="flex flex-col gap-4 lg:col-span-5">
+        {attendance.error ? (
+          // Con 403 no se ofrece reintento (EstadoHoyCard siempre lo ofrece), por eso el error se resuelve aquí.
+          <BloqueError message={attendance.error} onRetry={canRetryMessage(attendance.error) ? attendance.reload : undefined} />
+        ) : (
+          <EstadoHoyCard
+            status={attendance.today}
+            loading={attendance.loading}
+            error={null}
+            onRetry={attendance.reload}
+            onJustificar={() => router.push('/padre/justificacion')}
+          />
+        )}
+        <TarjetaLibreta reports={reports} />
+        <TarjetaIncidencias incidents={incidents} onOpen={() => router.push('/padre/incidencias')} />
+        <div><Link href="/padre/asistencia" className={ENLACE_PANEL}>Ver asistencia completa</Link></div>
       </div>
 
-      {/* ============ Derecha: KPIs + Gráfico ============ */}
-      <div className="lg:col-span-7 flex flex-col gap-6">
-        {/* KPIs */}
+      <div className="flex flex-col gap-6 lg:col-span-7">
         <div className="grid grid-cols-3 gap-4">
-          {/* Promedio */}
-          <div className="bg-neutral rounded-2xl p-3 sm:p-4 border border-line flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-white border border-line flex items-center justify-center text-ink shadow-sm shrink-0">
-              <ChartHistogramIcon size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[9px] font-bold text-muted uppercase tracking-wider mb-0.5">Promedio</p>
-              <p className="text-xs font-black text-ink truncate">
-                {hijo.promedio != null ? (
-                  <>
-                    {hijo.promedio.toFixed(1)}{' '}
-                    <span className="text-[9px] font-semibold text-muted">/ 20</span>
-                  </>
-                ) : (
-                  'Sin datos'
-                )}
-              </p>
-              <p
-                className={`text-[8px] font-bold mt-0.5 ${
-                  delta >= 0 ? 'text-success-ink' : 'text-warning-ink'
-                }`}
-              >
-                {delta >= 0 ? '↑' : '↓'} {Math.abs(delta).toFixed(1)} vs anterior
-              </p>
-            </div>
-          </div>
-
-          {/* Asistencia */}
-          <div className="bg-neutral rounded-2xl p-3 sm:p-4 border border-line flex items-center gap-3">
-            <div className="w-8 h-8 rounded-full bg-white border border-line flex items-center justify-center text-ink shadow-sm shrink-0">
-              <CheckmarkBadge01Icon size={16} />
-            </div>
-            <div className="min-w-0">
-              <p className="text-[9px] font-bold text-muted uppercase tracking-wider mb-0.5">Asistencia</p>
-              <p className="text-xs font-black text-ink">{hijo.asistencia != null ? `${hijo.asistencia}%` : 'Sin datos'}</p>
-              <p className="text-[8px] font-bold text-muted mt-0.5">Este bimestre</p>
-            </div>
-          </div>
-
-          {/* Cursos Bajos — alerta si > 0 */}
-          <div
-            className={`rounded-2xl p-3 sm:p-4 border flex items-center gap-3 relative ${
-              (hijo.cursosBajos || 0) > 0
-                ? 'bg-red-50 border-red-200'
-                : 'bg-accent-soft/50 border-accent-soft'
-            }`}
-          >
-            {(hijo.cursosBajos || 0) > 0 && (
-              <span className="absolute top-2 right-2 w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-            )}
-            <div
-              className={`w-8 h-8 rounded-full bg-white flex items-center justify-center shadow-sm shrink-0 border ${
-                (hijo.cursosBajos || 0) > 0 ? 'border-red-200 text-red-500' : 'border-accent-soft text-accent'
-              }`}
-            >
-              <Task01Icon size={16} />
-            </div>
-            <div className="min-w-0">
-              <p
-                className={`text-[9px] font-bold uppercase tracking-wider mb-0.5 ${
-                  (hijo.cursosBajos || 0) > 0 ? 'text-red-500' : 'text-accent'
-                }`}
-              >
-                Cursos Bajos
-              </p>
-              <p
-                className={`text-xs font-black ${
-                  (hijo.cursosBajos || 0) > 0 ? 'text-red-600' : 'text-accent'
-                }`}
-              >
-                {hijo.cursosBajos || 0}
-              </p>
-              {(hijo.cursosBajos || 0) > 0 && (
-                <p className="text-[8px] font-bold text-red-500 mt-0.5">Requiere atención</p>
-              )}
-            </div>
-          </div>
+          <KpiPromedio reports={reports} />
+          <KpiAsistencia attendance={attendance} />
+          <KpiRiesgo reports={reports} />
         </div>
-
-        {/* Gráfico lineal */}
-        <div className="bg-white rounded-2xl border border-line p-4 shadow-sm flex-1">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-[10px] font-bold text-ink uppercase tracking-wider">Evolución Anual</h3>
-            <div className="flex items-center gap-2">
-              <span className="text-[8px] font-bold text-muted flex items-center gap-1">
-                <RefreshIcon size={9} /> hace 5 min
-              </span>
-              <span className="text-[9px] font-bold bg-neutral text-muted px-2 py-1 rounded-md">2026</span>
-            </div>
-          </div>
-
-          <div className="h-40 w-full mt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={MOCK_HISTORIAL} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <defs>
-                  <linearGradient id="colorPromedio" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#6366F1" stopOpacity={0.3}/>
-                    <stop offset="95%" stopColor="#6366F1" stopOpacity={0}/>
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis
-                  dataKey="name"
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 9, fill: '#6B7280', fontWeight: 600 }}
-                  dy={10}
-                />
-                <YAxis
-                  axisLine={false}
-                  tickLine={false}
-                  tick={{ fontSize: 9, fill: '#6B7280', fontWeight: 600 }}
-                  domain={[0, 20]}
-                />
-                <Tooltip content={<CustomTooltip />} cursor={{ stroke: '#E2E8F0', strokeWidth: 1 }} />
-                {/* Zona de riesgo (Desaprobado) */}
-                <ReferenceArea
-                  y1={0}
-                  y2={11}
-                  fill="#FEF2F2" // red-50
-                  fillOpacity={1}
-                />
-                {/* Línea de referencia: aprobado */}
-                <ReferenceLine
-                  y={11}
-                  stroke="#E11D48" // rose-600
-                  strokeDasharray="4 4"
-                  strokeWidth={1.5}
-                  label={{ value: 'Desaprobado', position: 'insideTopLeft', fontSize: 9, fill: '#E11D48', fontWeight: 800 }}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="promedio"
-                  stroke="#6366F1"
-                  strokeWidth={3}
-                  fillOpacity={1}
-                  fill="url(#colorPromedio)"
-                  dot={{ r: 4, fill: '#6366F1', strokeWidth: 0 }}
-                  activeDot={{ r: 6, fill: '#6366F1', strokeWidth: 2, stroke: '#fff' }}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        </div>
+        <TarjetaEvolucion reports={reports} />
       </div>
     </div>
   );

@@ -234,6 +234,8 @@ function seedGrades(students: StudentDetailResponse[], sectionCourses: MockSecti
         for (const criterion of criteriaFor(sc.courseId)) {
           // Una nota sin registrar para mostrar «Sin nota» en la libreta.
           if (s.studentId === 58 && sc.courseId === 105 && criterion.order === 2 && bimester.number === 3) continue;
+          // Curso sin ninguna nota en un bimestre publicado (Luis, I Bimestre): el panel del apoderado lo ignora en el promedio y muestra «—».
+          if (s.studentId === 58 && sc.courseId === 105 && bimester.number === 1) continue;
           const override = s.studentId === 57 && bimester.number === 3 ? ANA_III_BIMESTRE[sc.courseId]?.[criterion.order - 1] : undefined;
           if (override === null) continue;
           grades.push({

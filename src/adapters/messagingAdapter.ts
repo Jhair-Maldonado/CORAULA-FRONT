@@ -121,9 +121,9 @@ const NONE: ReadonlySet<number> = new Set();
 
 // DECISION(#187): cada conversación tiene a lo sumo un participante por rol (un docente, un apoderado principal y un alumno),
 // así que «mío» se decide por el rol del emisor y no por un identificador de usuario que la sesión no expone.
-// SECURITY: `reportedOpen` del contrato NO se expone a la vista. Indica que algún participante reportó el mensaje, y mostrarlo
-// permite deducir quién es el denunciante. «Reportado» solo se pinta para quien reportó en esta sesión (`reportedByMe`, ids
-// confirmados por el 201 del POST). Se pide al backend un campo `reportedByMe` por usuario para sustituir este estado local.
+// SECURITY: `reportedOpen` del backend NO entra al modelo: es true cuando cualquier participante reportó y permitiría deducir al
+// denunciante. «Reportado» sale de `reportedByMe` (reporte abierto del propio usuario, BACK #196; false si el backend aún no lo envía)
+// o del Set local de ids confirmados por el 201 del POST en esta sesión, que sigue como respaldo.
 export function toMessageView(message: ConversationMessageResponse, sessionRole: MessagingRoleApi | null, reportedByMe: ReadonlySet<number> = NONE): MessageView {
   const role = message.senderRole;
   return {
@@ -133,7 +133,7 @@ export function toMessageView(message: ConversationMessageResponse, sessionRole:
     text: message.content,
     timeLabel: formatLimaDateTime(message.sentAt),
     mine: role !== null && sessionRole !== null && role === sessionRole,
-    reported: reportedByMe.has(message.id),
+    reported: message.reportedByMe || reportedByMe.has(message.id),
   };
 }
 

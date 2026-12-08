@@ -2,14 +2,19 @@
 // Réplica de MeConversationsController y MessagingConversationsService (origin/develop @ 94ff884): solo los participantes leen y escriben;
 // un tercero recibe 403 CONVERSATION_ACCESS_DENIED y un id inexistente 404 CONVERSATION_NOT_FOUND; el envío solo corre de 08:00 a 18:00 (Lima)
 // con 409 MESSAGING_OUTSIDE_HOURS; un término bloqueado responde 422 MESSAGE_BLOCKED_BY_FILTER y el mensaje no se guarda.
+// Moderación de la Dirección (FRONT #188): /v1/management/messaging/* (términos, reportes, alertas y lectura supervisada), solo ADMINISTRADOR.
+// Réplica de ManagementMessagingController y MessagingModerationService: los códigos y estados de error siguen el contrato.
 // Datos ficticios. La docente de la sesión es Rosa (201), el apoderado Elena (principal de 57, 58 y 61) y el alumno Ana (57).
 //
 // RELOJ: `store.messaging.now()` decide el horario. Por defecto devuelve las 10:00 de Lima del día de `store.now()`, así la vista es
 // utilizable con `npm run dev:mock` a cualquier hora (la interfaz usa el mismo criterio en MOCK; ver `messagingClock`).
 // Las pruebas lo sustituyen: `store.messaging.now = () => new Date('2026-11-02T23:30:00Z')` (18:30 en Lima).
 import type { BackendRole } from '@/types';
-import type { ConversationMessageResponse, ConversationParticipantResponse, ConversationSummaryResponse, MessagingRoleApi } from '@/types/messagingApi';
-import { CONTENT_MAX, REASON_MAX, SUBJECT_MAX } from '@/types/messagingApi';
+import type {
+  ConversationMessageResponse, ConversationParticipantResponse, ConversationSummaryResponse, ForbiddenTermResponse, MessageReportResponse,
+  MessagingAlertResponse, MessagingAlertTypeApi, MessagingRoleApi, ModerationStatusApi,
+} from '@/types/messagingApi';
+import { ALERT_TYPES, CONTENT_MAX, MODERATION_STATUSES, REASON_MAX, SUBJECT_MAX, TERM_MAX } from '@/types/messagingApi';
 import { isWithinSendingHours } from '@/lib/messagingSchedule';
 import { asObject, fail, ok, pageOf, pageParams, positiveInt, type MockReply, type MockRoute } from '../mockHttp';
 import { limaDayOf, studentFullName, type MockStore } from './shared';
@@ -18,6 +23,9 @@ const HOUR_MS = 3_600_000;
 const SENDERS: readonly BackendRole[] = ['DOCENTE', 'APODERADO', 'ESTUDIANTE'];
 const INITIATORS: readonly BackendRole[] = ['DOCENTE', 'APODERADO'];
 const GUARDIAN: readonly BackendRole[] = ['APODERADO'];
+const ADMIN: readonly BackendRole[] = ['ADMINISTRADOR'];
+/** Usuario ficticio de la Dirección (quien crea términos y resuelve). */
+const ADMIN_USER_ID = 900;
 
 /** Usuarios ficticios de la mensajería: cuenta de la sesión → id de usuario. */
 export const MOCK_MESSAGING_USERS: Readonly<Record<string, number>> = {
@@ -33,14 +41,22 @@ const GUARDIAN_NAME = 'Elena Arias Demo';
 /** Término ficticio del filtro de palabras. */
 export const MOCK_BLOCKED_TERM = 'palabraprueba';
 
-export interface MockMessageReport { id: number; messageId: number; conversationId: number; reportedByUserId: number; reason: string; createdAt: string }
+/** Mensaje guardado: `reportedByMe` no se almacena, se calcula por sesión a partir de los reportes abiertos. */
+export type MockStoredMessage = Omit<ConversationMessageResponse, 'reportedByMe'>;
+
+/** Lectura supervisada registrada (auditoría CONVERSATION_SUPERVISED): una por cada página pedida. */
+export interface MockSupervision { conversationId: number; reason: string; page: number; size: number }
 
 export interface MockMessaging {
   conversations: ConversationSummaryResponse[];
   /** Mensajes de todas las conversaciones, en orden de inserción. */
-  messages: ConversationMessageResponse[];
-  reports: MockMessageReport[];
-  blockedTerms: string[];
+  messages: MockStoredMessage[];
+  reports: MessageReportResponse[];
+  /** Términos filtrados; el filtro de envío usa solo los activos, por su forma normalizada. */
+  terms: ForbiddenTermResponse[];
+  alerts: MessagingAlertResponse[];
+  /** Auditoría de lecturas supervisadas. */
+  supervisions: MockSupervision[];
   /** Reloj del horario de envío. */
   now: () => Date;
   nextId: () => number;
@@ -72,9 +88,9 @@ export function seedMessaging(storeNow: () => Date): MockMessaging {
     // Otro docente: lo ve el apoderado, no la docente ni Ana.
     { id: 3, subject: 'Experimento del laboratorio', studentId: 58, studentName: 'Luis Arias Demo', sectionId: 12, createdAt: at(80), lastMessageAt: at(70), participants: [carlos(80), elena(80), luis(80)] },
   ];
-  const msg = (conversationId: number, sender: ConversationParticipantResponse, content: string, hoursAgo: number): ConversationMessageResponse =>
-    ({ id: nextId(), conversationId, senderUserId: sender.userId, senderName: sender.fullName, senderRole: sender.role, content, sentAt: at(hoursAgo), reportedOpen: false });
-  const messages: ConversationMessageResponse[] = [
+  const msg = (conversationId: number, sender: ConversationParticipantResponse, content: string, hoursAgo: number): MockStoredMessage =>
+    ({ id: nextId(), conversationId, senderUserId: sender.userId, senderName: sender.fullName, senderRole: sender.role, content, sentAt: at(hoursAgo) });
+  const messages: MockStoredMessage[] = [
     msg(1, rosa(0), 'Buenos días. Recuerden practicar los ejercicios de fracciones de la página 24.', 52),
     msg(1, elena(0), 'Gracias, profesora. Ana los repasará esta tarde.', 50),
     msg(1, ana(0), 'Profesora, ¿los ejercicios 5 y 6 también son para mañana?', 4),
@@ -84,12 +100,38 @@ export function seedMessaging(storeNow: () => Date): MockMessaging {
     msg(3, carlos(0), 'Recuerden traer el material del experimento el jueves.', 80),
     msg(3, elena(0), 'Entendido, profesor. Luis lo llevará.', 70),
   ];
-  return { conversations, messages, reports: [], blockedTerms: [MOCK_BLOCKED_TERM], now: inHoursClock(storeNow), nextId };
+  // Moderación: un reporte abierto de Carlos (961) sobre un mensaje de Elena, uno resuelto de Elena sobre un mensaje de la docente,
+  // y términos, alertas de cada tipo (una BLOCKED_TERM sin conversación, como al bloquearse el mensaje inicial de una conversación nueva).
+  const openReported = messages.find(m => m.conversationId === 3 && m.senderRole === 'APODERADO')!;
+  const resolvedReported = messages.find(m => m.conversationId === 1 && m.senderRole === 'DOCENTE')!;
+  const reports: MessageReportResponse[] = [
+    { id: nextId(), messageId: openReported.id, conversationId: 3, reportedByUserId: CARLOS_USER_ID, reason: 'El mensaje no corresponde a la actividad.', status: 'OPEN', createdAt: at(5), resolvedByUserId: null, resolutionReason: null, resolvedAt: null },
+    { id: nextId(), messageId: resolvedReported.id, conversationId: 1, reportedByUserId: GUARDIAN_USER_ID, reason: 'Tono poco cordial en el mensaje.', status: 'RESOLVED', createdAt: at(40), resolvedByUserId: ADMIN_USER_ID, resolutionReason: 'Se conversó con las partes y se aclaró el mensaje.', resolvedAt: at(36) },
+  ];
+  const term = (id: number, text: string, hoursAgo: number): ForbiddenTermResponse => ({ id, term: text, normalizedTerm: normalize(text), active: true, createdByUserId: ADMIN_USER_ID, createdAt: at(hoursAgo) });
+  const terms = [term(1, MOCK_BLOCKED_TERM, 200), term(2, 'Frase de ejemplo', 100)];
+  const alertOf = (over: Partial<MessagingAlertResponse> & Pick<MessagingAlertResponse, 'type' | 'userId' | 'detail' | 'createdAt'>): MessagingAlertResponse => ({
+    id: nextId(), conversationId: null, messageId: null, reportId: null, status: 'OPEN', resolvedByUserId: null, resolutionReason: null, resolvedAt: null, ...over,
+  });
+  const alerts: MessagingAlertResponse[] = [
+    alertOf({ type: 'MESSAGE_REPORTED', conversationId: 3, messageId: openReported.id, reportId: reports[0].id, userId: CARLOS_USER_ID, detail: reports[0].reason, createdAt: reports[0].createdAt }),
+    alertOf({ type: 'MESSAGE_REPORTED', conversationId: 1, messageId: resolvedReported.id, reportId: reports[1].id, userId: GUARDIAN_USER_ID, detail: reports[1].reason, createdAt: reports[1].createdAt,
+      status: 'RESOLVED', resolvedByUserId: ADMIN_USER_ID, resolutionReason: reports[1].resolutionReason, resolvedAt: reports[1].resolvedAt }),
+    alertOf({ type: 'BLOCKED_TERM', conversationId: 1, userId: GUARDIAN_USER_ID, detail: `${BLOCKED_DETAIL}${MOCK_BLOCKED_TERM}`, createdAt: at(8) }),
+    alertOf({ type: 'BLOCKED_TERM', conversationId: null, userId: 960, detail: `${BLOCKED_DETAIL}Frase de ejemplo`, createdAt: at(12) }),
+  ];
+  return { conversations, messages, reports, terms, alerts, supervisions: [], now: inHoursClock(storeNow), nextId };
 }
+
+const BLOCKED_DETAIL = 'Intento de envío bloqueado por término filtrado: ';
 
 /** Misma normalización del backend: minúsculas, sin tildes ni separadores. */
 const normalize = (text: string) => text.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[\s._-]+/g, '');
-const isBlocked = (m: MockMessaging, text: string) => { const n = normalize(text); return m.blockedTerms.some(term => n.includes(normalize(term))); };
+/** Término activo que bloquea el texto, o undefined. */
+const blockingTerm = (m: MockMessaging, text: string): ForbiddenTermResponse | undefined => {
+  const n = normalize(text);
+  return m.terms.find(term => term.active && n.includes(term.normalizedTerm));
+};
 
 const userIdOf = (email: string): number | undefined => MOCK_MESSAGING_USERS[email];
 const invalid = () => fail(400, 'Solicitud de mensajería inválida.', 'MESSAGING_VALIDATION_ERROR');
@@ -112,11 +154,26 @@ function ownConversation(store: MockStore, idRaw: string, email: string): Conver
   return conversation;
 }
 
-function appendMessage(store: MockStore, conversation: ConversationSummaryResponse, sender: ConversationParticipantResponse, content: string): ConversationMessageResponse {
+/** Mensaje como lo ve el usuario de la sesión: `reportedByMe` solo si ese usuario tiene un reporte abierto sobre él. */
+function viewOf(m: MockMessaging, message: MockStoredMessage, email: string | undefined): ConversationMessageResponse {
+  const uid = email ? userIdOf(email) : undefined;
+  return { ...message, reportedByMe: uid !== undefined && m.reports.some(r => r.messageId === message.id && r.status === 'OPEN' && r.reportedByUserId === uid) };
+}
+
+/** Alerta BLOCKED_TERM del intento bloqueado (el mensaje no se guarda). `conversationId` es null si fue al crear la conversación. */
+function recordBlocked(store: MockStore, term: ForbiddenTermResponse, userId: number, conversationId: number | null): void {
   const m = store.messaging;
-  const message: ConversationMessageResponse = {
+  m.alerts.push({
+    id: m.nextId(), type: 'BLOCKED_TERM', conversationId, messageId: null, reportId: null, userId, detail: `${BLOCKED_DETAIL}${term.term}`,
+    status: 'OPEN', createdAt: store.now().toISOString(), resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+  });
+}
+
+function appendMessage(store: MockStore, conversation: ConversationSummaryResponse, sender: ConversationParticipantResponse, content: string): MockStoredMessage {
+  const m = store.messaging;
+  const message: MockStoredMessage = {
     id: m.nextId(), conversationId: conversation.id, senderUserId: sender.userId, senderName: sender.fullName, senderRole: sender.role,
-    content, sentAt: store.now().toISOString(), reportedOpen: false,
+    content, sentAt: store.now().toISOString(),
   };
   m.messages.push(message);
   conversation.lastMessageAt = message.sentAt;
@@ -139,7 +196,122 @@ function sectionTeachers(store: MockStore, sectionId: number) {
 
 const teacherUserId = (teacherId: number): number => (teacherId === 201 ? 960 : teacherId === 202 ? CARLOS_USER_ID : 960 + teacherId);
 
+const MODERATION = '/v1/management/messaging';
+
+/** status/type opcionales, sin distinguir mayúsculas; un valor fuera de la lista es 400. */
+function enumFilter<T extends string>(raw: string | undefined, allowed: readonly T[]): T | undefined | null {
+  if (raw === undefined) return undefined;
+  const upper = raw.toUpperCase();
+  return allowed.find(value => value === upper) ?? null;
+}
+
+const newestFirst = <T extends { createdAt: string; id: number }>(a: T, b: T) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || b.id - a.id;
+
+/** Resuelve un reporte o alerta abierto: 404 si no existe, 409 si ya estaba resuelto. */
+function resolveInto<T extends { id: number; status: ModerationStatusApi; resolvedByUserId: number | null; resolutionReason: string | null; resolvedAt: string | null }>(
+  store: MockStore, items: T[], idRaw: string, body: unknown, notFound: [string, string], already: [string, string],
+): MockReply {
+  const id = positiveInt(idRaw);
+  const reason = text(asObject(body).reason, REASON_MAX);
+  if (id === null || reason === null) return invalid();
+  const item = items.find(x => x.id === id);
+  if (!item) return fail(404, notFound[1], notFound[0]);
+  if (item.status === 'RESOLVED') return fail(409, already[1], already[0]);
+  Object.assign(item, { status: 'RESOLVED', resolvedByUserId: ADMIN_USER_ID, resolutionReason: reason, resolvedAt: store.now().toISOString() });
+  return ok(item);
+}
+
+const moderationRoutes: MockRoute[] = [
+  {
+    method: 'GET', pattern: `${MODERATION}/terms`, roles: ADMIN,
+    handler: ({ store }) => ok([...store.messaging.terms].sort((a, b) => a.id - b.id)),
+  },
+  {
+    method: 'POST', pattern: `${MODERATION}/terms`, roles: ADMIN,
+    handler: ({ store, body }) => {
+      const term = text(asObject(body).term, TERM_MAX);
+      if (term === null) return invalid();
+      const normalized = normalize(term);
+      if (!/[a-z0-9]/.test(normalized)) return invalid();
+      const m = store.messaging;
+      if (m.terms.some(t => t.normalizedTerm === normalized)) return fail(409, 'El término ya existe.', 'DUPLICATE_FORBIDDEN_TERM');
+      const created: ForbiddenTermResponse = { id: Math.max(0, ...m.terms.map(t => t.id)) + 1, term, normalizedTerm: normalized, active: true, createdByUserId: ADMIN_USER_ID, createdAt: store.now().toISOString() };
+      m.terms.push(created);
+      return ok(created, 201);
+    },
+  },
+  {
+    method: 'DELETE', pattern: `${MODERATION}/terms/:id`, roles: ADMIN,
+    handler: ({ store, params }) => {
+      const id = positiveInt(params.id);
+      if (id === null) return invalid();
+      const index = store.messaging.terms.findIndex(t => t.id === id);
+      if (index < 0) return fail(404, 'Término no encontrado.', 'FORBIDDEN_TERM_NOT_FOUND');
+      store.messaging.terms.splice(index, 1);
+      return ok(undefined, 204);
+    },
+  },
+  {
+    method: 'GET', pattern: `${MODERATION}/reports`, roles: ADMIN,
+    handler: ({ store, query }) => {
+      const paging = pageParams(query);
+      const status = enumFilter<ModerationStatusApi>(query.status, MODERATION_STATUSES);
+      if (!paging || status === null) return invalid();
+      const items = store.messaging.reports.filter(r => !status || r.status === status).sort(newestFirst);
+      return ok(pageOf(items, paging.page, paging.size));
+    },
+  },
+  {
+    method: 'POST', pattern: `${MODERATION}/reports/:id/resolve`, roles: ADMIN,
+    handler: ({ store, params, body }) => {
+      const reply = resolveInto(store, store.messaging.reports, params.id, body, ['REPORT_NOT_FOUND', 'Reporte no encontrado.'], ['REPORT_ALREADY_RESOLVED', 'El reporte ya está resuelto.']);
+      if (reply.status === 200) {
+        const report = reply.data as MessageReportResponse;
+        // Cierra las alertas abiertas vinculadas, con el mismo motivo.
+        for (const alert of store.messaging.alerts.filter(a => a.reportId === report.id && a.status === 'OPEN')) {
+          Object.assign(alert, { status: 'RESOLVED', resolvedByUserId: report.resolvedByUserId, resolutionReason: report.resolutionReason, resolvedAt: report.resolvedAt });
+        }
+      }
+      return reply;
+    },
+  },
+  {
+    method: 'GET', pattern: `${MODERATION}/alerts`, roles: ADMIN,
+    handler: ({ store, query }) => {
+      const paging = pageParams(query);
+      const status = enumFilter<ModerationStatusApi>(query.status, MODERATION_STATUSES);
+      const type = enumFilter<MessagingAlertTypeApi>(query.type, ALERT_TYPES);
+      if (!paging || status === null || type === null) return invalid();
+      const items = store.messaging.alerts.filter(a => (!status || a.status === status) && (!type || a.type === type)).sort(newestFirst);
+      return ok(pageOf(items, paging.page, paging.size));
+    },
+  },
+  {
+    method: 'POST', pattern: `${MODERATION}/alerts/:id/resolve`, roles: ADMIN,
+    handler: ({ store, params, body }) =>
+      resolveInto(store, store.messaging.alerts, params.id, body, ['ALERT_NOT_FOUND', 'Alerta no encontrada.'], ['ALERT_ALREADY_RESOLVED', 'La alerta ya está resuelta.']),
+  },
+  {
+    method: 'POST', pattern: `${MODERATION}/conversations/:id/supervise`, roles: ADMIN,
+    handler: ({ store, params, query, body }) => {
+      const id = positiveInt(params.id);
+      const paging = pageParams(query, 50);
+      const reason = text(asObject(body).reason, REASON_MAX);
+      if (id === null || !paging || reason === null) return invalid();
+      const conversation = store.messaging.conversations.find(c => c.id === id);
+      if (!conversation) return fail(404, 'Conversación no encontrada.', 'CONVERSATION_NOT_FOUND');
+      // Cada página consultada queda auditada (CONVERSATION_SUPERVISED): la llamada no es idempotente.
+      store.messaging.supervisions.push({ conversationId: id, reason, page: paging.page, size: paging.size });
+      const items = store.messaging.messages.filter(x => x.conversationId === id)
+        .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt) || b.id - a.id)
+        .map(item => viewOf(store.messaging, item, undefined));
+      return ok({ conversation, messages: pageOf(items, paging.page, paging.size) });
+    },
+  },
+];
+
 export const messagingRoutes: MockRoute[] = [
+  ...moderationRoutes,
   {
     method: 'POST', pattern: '/v1/me/conversations', roles: INITIATORS,
     handler: ({ store, session, body }) => {
@@ -179,7 +351,11 @@ export const messagingRoutes: MockRoute[] = [
       const studentUser = STUDENT_ACCOUNTS[studentId];
       if (includeStudent && studentUser === undefined) return fail(409, 'El alumno no tiene cuenta activa.', 'STUDENT_ACCOUNT_UNAVAILABLE');
       if (initial !== null && !isWithinSendingHours(m.now())) return fail(409, 'Fuera del horario de envío.', 'MESSAGING_OUTSIDE_HOURS');
-      if (initial !== null && isBlocked(m, initial)) return fail(422, 'El mensaje contiene términos no permitidos.', 'MESSAGE_BLOCKED_BY_FILTER');
+      const blockedInitial = initial === null ? undefined : blockingTerm(m, initial);
+      if (blockedInitial) {
+        recordBlocked(store, blockedInitial, userIdOf(session!.email)!, null);
+        return fail(422, 'El mensaje contiene términos no permitidos.', 'MESSAGE_BLOCKED_BY_FILTER');
+      }
 
       const joinedAt = store.now().toISOString();
       const participants: ConversationParticipantResponse[] = [
@@ -225,7 +401,7 @@ export const messagingRoutes: MockRoute[] = [
       if (!paging) return invalid();
       const items = store.messaging.messages.filter(x => x.conversationId === found.id)
         .sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt) || b.id - a.id);
-      return ok(pageOf(items, paging.page, paging.size));
+      return ok(pageOf(items.map(item => viewOf(store.messaging, item, session!.email)), paging.page, paging.size));
     },
   },
   {
@@ -236,9 +412,13 @@ export const messagingRoutes: MockRoute[] = [
       const content = text(asObject(body).content, CONTENT_MAX);
       if (content === null) return invalid();
       if (!isWithinSendingHours(store.messaging.now())) return fail(409, 'Fuera del horario de envío.', 'MESSAGING_OUTSIDE_HOURS');
-      if (isBlocked(store.messaging, content)) return fail(422, 'El mensaje contiene términos no permitidos.', 'MESSAGE_BLOCKED_BY_FILTER');
+      const blocked = blockingTerm(store.messaging, content);
+      if (blocked) {
+        recordBlocked(store, blocked, userIdOf(session!.email)!, found.id);
+        return fail(422, 'El mensaje contiene términos no permitidos.', 'MESSAGE_BLOCKED_BY_FILTER');
+      }
       const sender = found.participants.find(p => p.userId === userIdOf(session!.email))!;
-      return ok(appendMessage(store, found, sender, content), 201);
+      return ok(viewOf(store.messaging, appendMessage(store, found, sender, content), session!.email), 201);
     },
   },
   {
@@ -251,12 +431,17 @@ export const messagingRoutes: MockRoute[] = [
       if (messageId === null || reason === null) return invalid();
       const message = store.messaging.messages.find(x => x.id === messageId && x.conversationId === found.id);
       if (!message) return fail(404, 'Mensaje no encontrado.', 'MESSAGE_NOT_FOUND');
-      message.reportedOpen = true;
-      const report: MockMessageReport = {
-        id: store.messaging.nextId(), messageId, conversationId: found.id, reportedByUserId: userIdOf(session!.email)!, reason, createdAt: store.now().toISOString(),
+      const m = store.messaging;
+      const report: MessageReportResponse = {
+        id: m.nextId(), messageId: message.id, conversationId: found.id, reportedByUserId: userIdOf(session!.email)!, reason, status: 'OPEN',
+        createdAt: store.now().toISOString(), resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
       };
-      store.messaging.reports.push(report);
-      return ok({ ...report, status: 'OPEN', resolvedByUserId: null, resolutionReason: null, resolvedAt: null }, 201);
+      m.reports.push(report);
+      m.alerts.push({
+        id: m.nextId(), type: 'MESSAGE_REPORTED', conversationId: found.id, messageId: message.id, reportId: report.id, userId: report.reportedByUserId, detail: reason,
+        status: 'OPEN', createdAt: report.createdAt, resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+      });
+      return ok(report, 201);
     },
   },
   {

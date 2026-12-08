@@ -18,7 +18,7 @@ const conversation = (over: Partial<ConversationSummaryResponse> = {}): Conversa
   ...over,
 });
 const message = (id: number, sentAt: string, over: Partial<ConversationMessageResponse> = {}): ConversationMessageResponse => ({
-  id, conversationId: 5, senderUserId: 960, senderName: 'Rosa Quispe Demo', senderRole: 'DOCENTE', content: `Mensaje ${id}`, sentAt, reportedOpen: false, ...over,
+  id, conversationId: 5, senderUserId: 960, senderName: 'Rosa Quispe Demo', senderRole: 'DOCENTE', content: `Mensaje ${id}`, sentAt, reportedByMe: false, ...over,
 });
 
 test('fila completa: título del asunto, otros participantes con rol, fecha es-PE de Lima y tipo con alumno', () => {
@@ -70,16 +70,16 @@ test('esMio se decide por el rol del emisor y el rol de la sesión', () => {
 });
 
 test('mensaje: rol traducido, fecha es-PE y sin ids ni ISO; «reportado» solo si lo reportó el usuario de la sesión', () => {
-  const other = message(7, '2026-11-02T15:05:00Z', { reportedOpen: true, senderRole: 'APODERADO', senderName: 'Elena Arias Demo' });
+  const other = message(7, '2026-11-02T15:05:00Z', { senderRole: 'APODERADO', senderName: 'Elena Arias Demo' });
   const view = toMessageView(other, 'DOCENTE');
   assert.equal(view.roleLabel, 'Apoderado');
   assert.equal(view.timeLabel, '02/11/2026 10:05');
-  // SECURITY: reportedOpen de otro participante no se refleja (no se deduce al denunciante).
+  // SECURITY: un mensaje sin reportedByMe no aparece como reportado (no se deduce al denunciante).
   assert.equal(view.reported, false);
   assert.equal(toMessageView(other, 'DOCENTE', new Set([7])).reported, true);
   assert.equal(toMessageView(other, 'DOCENTE', new Set([8])).reported, false);
   assert.equal(toThreadMessages([other], 'DOCENTE', new Set([7]))[0].reported, true);
-  assert.ok(!('reportedOpen' in view));
+  assert.ok(!('reportedOpen' in view) && !('reportedByMe' in view));
   assert.equal(view.text, 'Mensaje 7');
   const dump = JSON.stringify({ ...view, id: undefined });
   for (const forbidden of ['APODERADO', '2026-11-02T', 'Z"']) assert.ok(!dump.includes(forbidden), forbidden);
@@ -157,4 +157,13 @@ test('opciones de docentes, hijos, cursos y alumnos sin ids a la vista', () => {
   assert.deepEqual(toCourseStudentOptions([
     { studentId: 57, fullName: 'Ana Arias Demo', studentCode: 'C26000057' }, { studentId: 59, fullName: 'María Torres Demo', studentCode: null },
   ]), [{ value: '57', label: 'Ana Arias Demo (C26000057)' }, { value: '59', label: 'María Torres Demo' }]);
+});
+
+test('mensaje: reportedByMe del backend marca «reportado» sin necesitar el Set local, y el Set local sigue como respaldo', () => {
+  const mine = message(9, '2026-11-02T15:10:00Z', { reportedByMe: true, senderRole: 'APODERADO' });
+  assert.equal(toMessageView(mine, 'DOCENTE').reported, true);
+  assert.equal(toThreadMessages([mine], 'DOCENTE')[0].reported, true);
+  const other = message(10, '2026-11-02T15:11:00Z', { reportedByMe: false });
+  assert.equal(toMessageView(other, 'DOCENTE').reported, false);
+  assert.equal(toMessageView(other, 'DOCENTE', new Set([10])).reported, true);
 });

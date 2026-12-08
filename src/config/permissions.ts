@@ -71,6 +71,13 @@ export const ACTION_ROLES = {
   'conversation.start': [DO, AP],
   /** Docentes contactables de un hijo (solo el apoderado elige docente al iniciar). */
   'conversation.teachers': [AP],
+  /** Moderación de la mensajería por la Dirección (FRONT #188): bandejas de reportes y alertas, y resolverlos con un motivo. */
+  'messagingModeration.read': [A],
+  'messagingModeration.resolve': [A],
+  /** Lista de términos filtrados: ver, agregar y eliminar. */
+  'messagingTerm.manage': [A],
+  /** Lectura supervisada de una conversación, con motivo y auditoría por página. */
+  'conversation.supervise': [A],
 } as const satisfies Record<string, readonly BackendRole[]>;
 
 /** Nombre de una acción del catálogo. */
@@ -150,6 +157,20 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'message.report': [{ metodo: 'POST', ruta: '/api/v1/me/conversations/{id}/messages/{messageId}/reports' }],
   'conversation.start': [{ metodo: 'POST', ruta: '/api/v1/me/conversations' }],
   'conversation.teachers': [{ metodo: 'GET', ruta: '/api/v1/guardian/students/{studentId}/teachers' }],
+  'messagingModeration.read': [
+    { metodo: 'GET', ruta: '/api/v1/management/messaging/reports' },
+    { metodo: 'GET', ruta: '/api/v1/management/messaging/alerts' },
+  ],
+  'messagingModeration.resolve': [
+    { metodo: 'POST', ruta: '/api/v1/management/messaging/reports/{id}/resolve' },
+    { metodo: 'POST', ruta: '/api/v1/management/messaging/alerts/{id}/resolve' },
+  ],
+  'messagingTerm.manage': [
+    { metodo: 'GET', ruta: '/api/v1/management/messaging/terms' },
+    { metodo: 'POST', ruta: '/api/v1/management/messaging/terms' },
+    { metodo: 'DELETE', ruta: '/api/v1/management/messaging/terms/{id}' },
+  ],
+  'conversation.supervise': [{ metodo: 'POST', ruta: '/api/v1/management/messaging/conversations/{id}/supervise' }],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */

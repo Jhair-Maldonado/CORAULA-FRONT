@@ -34,8 +34,10 @@ export function useDialog(onClose: () => void) {
     const first = items[0];
     const last = items[items.length - 1];
     const active = typeof document !== 'undefined' ? document.activeElement : null;
-    if (event.shiftKey && (active === first || active === ref.current)) { event.preventDefault(); last.focus(); }
-    else if (!event.shiftKey && active === last) { event.preventDefault(); first.focus(); }
+    // Un elemento fuera de la lista (título con tabIndex -1, contenedor) también devuelve el foco al extremo opuesto.
+    const outside = !items.includes(active as HTMLElement);
+    if (event.shiftKey && (active === first || outside)) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && (active === last || outside)) { event.preventDefault(); first.focus(); }
   };
 
   return { ref, onKeyDown };

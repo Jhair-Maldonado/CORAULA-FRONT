@@ -247,7 +247,7 @@ test('docente: «Reportar al Director» solo en mensajes ajenos, motivo obligato
     const reported = view.buttons(/^Reportado$/);
     assert.equal(reported.length, 1);
     assert.equal(reported[0].props.disabled, true);
-    assert.equal(view.store.messaging.reports.length, 1);
+    assert.equal(view.store.messaging.reports.filter(r => r.reason === 'Lenguaje inapropiado').length, 1);
   });
 });
 
@@ -689,9 +689,17 @@ test('mock: todas las rutas de mensajería declaran los roles de la matriz del b
 
 // ---------- I-1: «Reportado» solo para quien reportó (FRONT #187, seguridad) ----------
 
-test('docente: un mensaje con reportedOpen de otro participante no aparece «Reportado» ni deshabilitado; tras reportar sí, y al recargar vuelve a estar disponible', async () => {
+const openReport = (store: ReturnType<typeof createMockStore>, messageId: number, conversationId: number, reportedByUserId: number): void => {
+  store.messaging.reports.push({
+    id: store.messaging.nextId(), messageId, conversationId, reportedByUserId, reason: 'Motivo ficticio', status: 'OPEN',
+    createdAt: '2026-11-02T15:00:00.000Z', resolvedByUserId: null, resolutionReason: null, resolvedAt: null,
+  });
+};
+
+test('docente: un reporte ajeno no pinta «Reportado»; tras reportar sí, al recargar el denunciante lo sigue viendo y deja de verse al resolverse', async () => {
   const store = createMockStore(() => NOW);
-  store.messaging.messages.find(m => m.conversationId === 1 && m.senderRole === 'APODERADO')!.reportedOpen = true;
+  const guardianMessage = store.messaging.messages.find(m => m.conversationId === 1 && m.senderRole === 'APODERADO')!;
+  openReport(store, guardianMessage.id, 1, 970);
   await mount(<VistaChatDocente />, { role: 'DOCENTE', store }, async view => {
     assert.equal(view.buttons(/^Reportado$/).length, 0);
     const available = view.buttons(/^Reportar al Director$/);
@@ -704,16 +712,22 @@ test('docente: un mensaje con reportedOpen de otro participante no aparece «Rep
     assert.equal(view.buttons(/^Reportado$/).length, 1);
     assert.equal(view.buttons(/^Reportado$/)[0].props.disabled, true);
   });
-  // Una vista nueva (recarga) no recuerda el reporte, aunque el backend lo marque abierto.
+  // Una vista nueva (recarga): el backend responde reportedByMe para el denunciante, que sigue viendo «Reportado» en su mensaje.
+  await mount(<VistaChatDocente />, { role: 'DOCENTE', store }, async view => {
+    assert.equal(view.buttons(/^Reportado$/).length, 1);
+    assert.equal(view.buttons(/^Reportar al Director$/).length, 1);
+  });
+  // Resuelto el reporte propio, el botón vuelve a estar disponible.
+  for (const report of store.messaging.reports) report.status = 'RESOLVED';
   await mount(<VistaChatDocente />, { role: 'DOCENTE', store }, async view => {
     assert.equal(view.buttons(/^Reportado$/).length, 0);
     assert.equal(view.buttons(/^Reportar al Director$/).length, 2);
   });
 });
 
-test('apoderado y alumno: reportedOpen ajeno no pinta «Reportado»', async () => {
+test('apoderado y alumno: los reportes abiertos de otros participantes no pintan «Reportado»', async () => {
   const store = createMockStore(() => NOW);
-  for (const m of store.messaging.messages) m.reportedOpen = true;
+  for (const m of store.messaging.messages) openReport(store, m.id, m.conversationId, 960);
   await mount(<ChatPadre />, { role: 'APODERADO', store }, async view => { assert.equal(view.buttons(/^Reportado$/).length, 0); });
   await mount(<VistaMensajesAlumno />, { role: 'ESTUDIANTE', store }, async view => { assert.equal(view.buttons(/^Reportado$/).length, 0); });
 });

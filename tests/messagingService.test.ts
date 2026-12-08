@@ -4,7 +4,7 @@ import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequest
 import httpClient from '../src/services/httpClient';
 import { FORBIDDEN_ACTION_MESSAGE } from '../src/config/permissions';
 import {
-  BLOCKED_BY_FILTER_MESSAGE, MessagingValidationError, OUTSIDE_HOURS_MESSAGE, isBlockedByFilter, isOutsideHours, messagingErrorMessage, messagingService,
+  BLOCKED_BY_FILTER_MESSAGE, MessagingValidationError, OUTSIDE_HOURS_MESSAGE, isBlockedByFilter, isOutsideHours, messagingErrorMessage, messagingService, parseMessage,
 } from '../src/services/messagingService';
 import { CONTENT_MAX, REASON_MAX, SUBJECT_MAX } from '../src/types/messagingApi';
 
@@ -30,7 +30,7 @@ const summary = (over: object = {}) => ({
   participants: [{ userId: 960, role: 'DOCENTE', fullName: 'Rosa Quispe Demo', joinedAt: '2026-11-02T14:00:00Z' }], ...over,
 });
 const msg = (over: object = {}) => ({
-  id: 9, conversationId: 5, senderUserId: 960, senderName: 'Rosa Quispe Demo', senderRole: 'DOCENTE', content: 'Hola', sentAt: '2026-11-02T15:00:00Z', reportedOpen: false, ...over,
+  id: 9, conversationId: 5, senderUserId: 960, senderName: 'Rosa Quispe Demo', senderRole: 'DOCENTE', content: 'Hola', sentAt: '2026-11-02T15:00:00Z', ...over,
 });
 const page = (content: unknown[], over: object = {}) => ({ content, page: 0, size: 20, totalElements: content.length, totalPages: 1, ...over });
 
@@ -112,7 +112,7 @@ test('detail y messages: rutas, parámetros y verificación de la conversación'
 });
 
 test('respuestas con forma distinta del contrato se rechazan', async () => {
-  for (const data of [null, [], { content: 'x' }, page([summary()], { totalPages: -1 }), page([msg({ reportedOpen: 'no' })])]) {
+  for (const data of [null, [], { content: 'x' }, page([summary()], { totalPages: -1 }), page([msg({ reportedByMe: 'no' })]), page([msg({ reportedByMe: 1 })])]) {
     await withAdapter(config => reply(config, data), async () => {
       await assert.rejects(messagingService.list(), /no pudo verificarse/);
       await assert.rejects(messagingService.messages(5), /no pudo verificarse/);
@@ -222,4 +222,18 @@ test('403 sin code, 401, 400 sin code, red, 500 y códigos con estado ajeno', ()
   assert.equal(isOutsideHours(httpError(500, 'MESSAGING_OUTSIDE_HOURS')), false);
   assert.equal(isBlockedByFilter(httpError(422, 'MESSAGE_BLOCKED_BY_FILTER')), true);
   assert.equal(isBlockedByFilter(httpError(409, 'MESSAGING_OUTSIDE_HOURS')), false);
+});
+
+test('parseMessage: sin reportedOpen ni reportedByMe es false; reportedOpen se ignora; reportedByMe booleano se respeta; otro valor se rechaza', async () => {
+  const parsed = (over: object) => parseMessage(msg(over));
+  assert.equal(parsed({}).reportedByMe, false);
+  assert.equal(parsed({ reportedByMe: null }).reportedByMe, false);
+  assert.equal(parsed({ reportedByMe: true }).reportedByMe, true);
+  assert.equal(parsed({ reportedByMe: false }).reportedByMe, false);
+  // SECURITY: reportedOpen (true cuando cualquiera reportó) no se lee, ni siquiera con un valor raro.
+  assert.equal(parsed({ reportedOpen: true }).reportedByMe, false);
+  assert.equal(parsed({ reportedOpen: 'no' }).reportedByMe, false);
+  assert.ok(!('reportedOpen' in parsed({ reportedOpen: true })));
+  assert.throws(() => parsed({ reportedByMe: 'si' }), /no pudo verificarse/);
+  assert.throws(() => parsed({ reportedByMe: 0 }), /no pudo verificarse/);
 });

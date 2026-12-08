@@ -134,3 +134,16 @@ test('reloj de mensajería: en MOCK son las 10:00 de Lima de hoy; en LOCAL y PRO
     assert.ok(value.getTime() >= before && value.getTime() <= Date.now() + 5, `${mode}: hora real`);
   }
 });
+
+test('useDialog: con el foco en un elemento fuera de la lista, Tab va al primero y Shift+Tab al último', async () => {
+  const { focused, div, restore } = await mountDialog([{ name: 'a' }, { name: 'b' }], () => {});
+  (globalThis.document as unknown as { activeElement: unknown }).activeElement = { name: 'titulo' };
+  let prevented = 0;
+  const press = (shiftKey: boolean) => div.props.onKeyDown({ key: 'Tab', shiftKey, preventDefault: () => { prevented += 1; } });
+  await act(async () => { press(true); });
+  assert.equal(focused[focused.length - 1], 'b');
+  await act(async () => { press(false); });
+  assert.equal(focused[focused.length - 1], 'a');
+  assert.equal(prevented, 2);
+  await restore();
+});

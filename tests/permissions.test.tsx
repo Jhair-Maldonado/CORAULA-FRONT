@@ -138,9 +138,9 @@ function renderSidebar(session: Auth): string[] {
 test('la barra lateral muestra solo los ítems permitidos a cada rol', () => {
   const admin = sidebarLabels(auth('ADMINISTRADOR')).join('|');
   const directivo = sidebarLabels(auth('DIRECTIVO')).join('|');
-  for (const item of ['Periodos', 'Justificaciones', 'Incidencias', 'Personal', 'Auditoría']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
+  for (const item of ['Periodos', 'Justificaciones', 'Incidencias', 'Personal', 'Auditoría', 'Mensajería']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
   for (const item of ['Periodos', 'Justificaciones']) assert.match(directivo, new RegExp(item), `DIRECTIVO ve ${item}`);
-  assert.doesNotMatch(directivo, /Personal|Auditoría|Incidencias/);
+  assert.doesNotMatch(directivo, /Personal|Auditoría|Incidencias|Mensajería/);
   assert.match(directivo, /Dashboard/);
   assert.doesNotMatch(sidebarLabels(auth('ADMINISTRADOR', { sessionValid: false })).join('|'), /Personal/);
 });
@@ -173,4 +173,12 @@ test('mensajería (FRONT #187): leer, escribir y reportar para docente, apoderad
   assert.equal(can('ESTUDIANTE', 'conversation.start'), false);
   assert.deepEqual([...rolesFor('conversation.teachers')], ['APODERADO']);
   assert.equal(can('DOCENTE', 'conversation.teachers'), false);
+});
+
+test('moderación de mensajería (FRONT #188): las cuatro acciones son solo de ADMINISTRADOR', () => {
+  for (const action of ['messagingModeration.read', 'messagingModeration.resolve', 'messagingTerm.manage', 'conversation.supervise'] as const) {
+    assert.deepEqual([...rolesFor(action)], ['ADMINISTRADOR'], action);
+    assert.equal(can('ADMINISTRADOR', action), true, action);
+    for (const role of ['DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE']) assert.equal(can(role, action), false, `${role} ${action}`);
+  }
 });

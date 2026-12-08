@@ -1,10 +1,6 @@
 'use client';
-import ChatAdministrativo from '../../../../../feature/admin/vistas/(sistema)/mensajeria/chatAdministrativo';
+import VistaSupervisionMensajeria from '../../../../../feature/admin/vistas/(sistema)/mensajeria/vistaSupervisionMensajeria';
 
-export default function ChatPage() {
-  return (
-    <>
-      <ChatAdministrativo />
-    </>
-  );
+export default function MensajeriaPage() {
+  return <VistaSupervisionMensajeria />;
 }

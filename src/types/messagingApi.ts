@@ -37,7 +37,10 @@ export interface ConversationSummaryResponse {
   participants: ConversationParticipantResponse[];
 }
 
-/** ConversationMessageView. `reportedOpen` es true mientras el mensaje tiene un reporte abierto. */
+/**
+ * ConversationMessageView. `reportedByMe` es true si el usuario autenticado tiene un reporte abierto sobre el mensaje.
+ * Ausente (backend anterior a BACK #196) equivale a false. El campo `reportedOpen` del backend actual no forma parte del modelo.
+ */
 export interface ConversationMessageResponse {
   id: number;
   conversationId: number;
@@ -47,21 +50,73 @@ export interface ConversationMessageResponse {
   senderRole: MessagingRoleApi | null;
   content: string;
   sentAt: string;
-  reportedOpen: boolean;
+  reportedByMe: boolean;
 }
 
-/** MessageReportView. */
+/** Estado de un reporte o alerta de moderación. */
+export type ModerationStatusApi = 'OPEN' | 'RESOLVED';
+export const MODERATION_STATUSES: readonly ModerationStatusApi[] = ['OPEN', 'RESOLVED'];
+
+/** Tipo de alerta de mensajería: intento bloqueado por el filtro o mensaje reportado. */
+export type MessagingAlertTypeApi = 'BLOCKED_TERM' | 'MESSAGE_REPORTED';
+export const ALERT_TYPES: readonly MessagingAlertTypeApi[] = ['BLOCKED_TERM', 'MESSAGE_REPORTED'];
+
+/** Término filtrado: 1 a 100 caracteres tras recortar espacios. */
+export const TERM_MAX = 100;
+
+/** MessageReportView (FRONT #188 completa el contrato de #187). */
 export interface MessageReportResponse {
   id: number;
   messageId: number;
   conversationId: number;
   reportedByUserId: number;
   reason: string;
-  status: string;
+  status: ModerationStatusApi;
   createdAt: string;
   resolvedByUserId: number | null;
   resolutionReason: string | null;
   resolvedAt: string | null;
+}
+
+/** ForbiddenTermView (`/api/v1/management/messaging/terms`). */
+export interface ForbiddenTermResponse {
+  id: number;
+  term: string;
+  normalizedTerm: string;
+  active: boolean;
+  createdByUserId: number;
+  createdAt: string;
+}
+
+/** MessagingAlertView (`/api/v1/management/messaging/alerts`). */
+export interface MessagingAlertResponse {
+  id: number;
+  type: MessagingAlertTypeApi;
+  conversationId: number | null;
+  messageId: number | null;
+  reportId: number | null;
+  userId: number;
+  detail: string;
+  status: ModerationStatusApi;
+  createdAt: string;
+  resolvedByUserId: number | null;
+  resolutionReason: string | null;
+  resolvedAt: string | null;
+}
+
+/** Respuesta de `POST /api/v1/management/messaging/conversations/{id}/supervise`: conversación y una página de mensajes (más recientes primero). */
+export interface SupervisedConversationResponse {
+  conversation: ConversationSummaryResponse;
+  messages: PagedMessagingResponse<ConversationMessageResponse>;
+}
+
+/** Filtros de las bandejas de reportes y alertas (todos opcionales). */
+export interface ModerationQuery extends MessagingPageQuery {
+  status?: ModerationStatusApi;
+}
+
+export interface AlertsQuery extends ModerationQuery {
+  type?: MessagingAlertTypeApi;
 }
 
 /** PagedResponse del backend (page base 0). */

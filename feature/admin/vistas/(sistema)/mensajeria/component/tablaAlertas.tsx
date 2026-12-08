@@ -8,7 +8,7 @@ import { CargandoLista, ErrorLista, FiltroEstado, InsigniaEstado, ListaVacia, Pa
 import { actionButton } from './estilosMensajeria';
 import type { SupervisionTarget } from './modalLecturaSupervisada';
 
-const COLUMNS = ['Fecha y hora', 'Tipo', 'Detalle', 'Estado', 'Acciones'] as const;
+const COLUMNS = ['Fecha y hora', 'Tipo', 'Usuario', 'Alumno', 'Detalle', 'Estado', 'Acciones'] as const;
 const EMPTY = { OPEN: 'No hay alertas abiertas.', RESOLVED: 'No hay alertas resueltas.', ALL: 'No hay alertas de mensajería.' } as const;
 
 interface TablaAlertasProps {
@@ -20,7 +20,9 @@ interface TablaAlertasProps {
 
 /**
  * Bandeja de alertas de mensajería (`GET .../alerts`): intentos bloqueados por el filtro y mensajes reportados.
- * La acción de resolver depende del tipo (D2): «Resolver reporte» en mensajes reportados, «Resolver alerta» en términos bloqueados.
+ * «Usuario» es quien intentó enviar (término bloqueado) o quien reportó (mensaje reportado). Toda alerta abierta se resuelve con
+ * «Resolver alerta» (DECISION(#199): en un mensaje reportado cierra también el reporte); una huérfana muestra un aviso en lugar del botón.
+ * Si la resolución falla con 409, el modal sigue abierto con el error mientras la lista se recarga detrás.
  * Sin conversación (bloqueo al crear una conversación) no se ofrece la lectura supervisada.
  */
 export function TablaAlertas({ canRead, canResolve, canSupervise, onSupervise }: TablaAlertasProps) {
@@ -37,16 +39,18 @@ export function TablaAlertas({ canRead, canResolve, canSupervise, onSupervise }:
       {!loading && !error && data && data.rows.length > 0 && (
         <div className="space-y-4">
           <div className="overflow-x-auto rounded-2xl border border-line bg-white shadow-xs">
-            <table className="w-full min-w-[860px] text-left text-xs">
+            <table className="w-full min-w-[1080px] text-left text-xs">
               <caption className="sr-only">Alertas de mensajería</caption>
               <thead className="border-b border-line bg-neutral/40 font-bold text-muted">
-                <tr>{COLUMNS.map(label => <th key={label} scope="col" className="p-3.5">{label}</th>)}</tr>
+                <tr>{COLUMNS.map(label => <th key={label} scope="col" className={`p-3.5 ${label === 'Acciones' ? 'text-right' : ''}`}>{label}</th>)}</tr>
               </thead>
               <tbody className="divide-y divide-line">
                 {data.rows.map(row => (
                   <tr key={row.id} className="align-top transition hover:bg-neutral/20">
                     <td className="whitespace-nowrap p-3.5 text-muted">{row.dateLabel}</td>
                     <td className="whitespace-nowrap p-3.5 font-medium text-ink">{row.typeLabel}</td>
+                    <td className="max-w-48 break-words p-3.5 text-ink">{row.userLabel}</td>
+                    <td className="max-w-48 break-words p-3.5 text-ink">{row.studentLabel}</td>
                     <td className="max-w-md break-words p-3.5 text-ink">{row.detail}</td>
                     <td className="p-3.5">
                       <InsigniaEstado label={row.statusLabel} resolved={row.resolved} />
@@ -66,6 +70,7 @@ export function TablaAlertas({ canRead, canResolve, canSupervise, onSupervise }:
                             {row.resolveAction.label}
                           </button>
                         )}
+                        {row.unavailableNotice && <p className="max-w-48 text-right text-[11px] text-muted">{row.unavailableNotice}</p>}
                       </div>
                     </td>
                   </tr>
@@ -79,7 +84,7 @@ export function TablaAlertas({ canRead, canResolve, canSupervise, onSupervise }:
       {resolving?.resolveAction && (
         <ModalMotivo
           title={resolving.resolveAction.label}
-          description={resolving.resolveAction.kind === 'report' ? 'Se cerrará el reporte y la alerta vinculada.' : 'La alerta quedará cerrada con tu motivo.'}
+          description={resolving.closesReport ? 'Se cerrará la alerta y también su reporte, si sigue abierto.' : 'La alerta quedará cerrada con tu motivo.'}
           summary={`${resolving.typeLabel} · ${resolving.dateLabel} · ${resolving.detail}`}
           label="Motivo de la resolución" placeholder="Explica cómo se resolvió." submitLabel={resolving.resolveAction.label} submittingLabel="Resolviendo..."
           onSubmit={reason => inbox.resolve(resolving.resolveAction!, reason)} onClose={() => setResolving(null)} />

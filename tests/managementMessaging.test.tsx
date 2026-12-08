@@ -114,11 +114,15 @@ test('ADMINISTRADOR ve el encabezado, las tres pestañas y los reportes abiertos
     assert.ok(t.includes('Mensajería — Supervisión'));
     for (const label of ['Reportes', 'Alertas', 'Términos', 'Abiertos', 'Resueltos', 'Todos']) assert.equal(view.buttons(label).length, 1, label);
     assert.equal(view.rows().length, 1);
-    for (const expected of ['Fecha y hora', 'Motivo del reporte', 'Estado', 'Acciones', 'El mensaje no corresponde a la actividad.', 'Abierto', 'Leer conversación supervisada', 'Resolver reporte']) {
+    for (const expected of ['Fecha y hora', 'Reportado por', 'Alumno', 'Motivo del reporte', 'Estado', 'Acciones', 'El mensaje no corresponde a la actividad.', 'Abierto',
+      'Carlos Huamán Demo · Docente', 'Luis Arias Demo', 'Leer conversación supervisada', 'Resolver reporte']) {
       assert.ok(t.includes(expected), expected);
     }
     noTechnical(t);
-    for (const forbidden of ['961', 'Carlos']) assert.ok(!t.includes(forbidden), `no muestra quién: ${forbidden}`);
+    assert.ok(!t.includes('961'), 'no muestra ids de usuario');
+    const headers = view.renderer.root.findAllByType('th');
+    assert.deepEqual(headers.map(th => text(th)), ['Fecha y hora', 'Reportado por', 'Alumno', 'Motivo del reporte', 'Estado', 'Acciones']);
+    assert.match(headers[5].props.className, /text-right/, 'Acciones alineado con sus botones');
     assert.deepEqual(reads(view, 'reports').map(c => c.params), [{ page: 0, size: 20, status: 'OPEN' }]);
     assert.equal(view.byRole('dialog').length, 0);
     assert.equal(reads(view, 'alerts').length + reads(view, 'terms').length, 0, 'las otras pestañas no piden nada hasta abrirse');
@@ -170,7 +174,8 @@ test('filtros de reportes: Resueltos, Todos y Abiertos envían el status correct
   await mount({}, async view => {
     await view.click('Resueltos');
     assert.equal(view.rows().length, 1);
-    assert.ok(view.text().includes('Resuelto el '));
+    assert.ok(view.text().includes('Resuelto por Dirección Escolar Demo el '));
+    assert.ok(view.text().includes('Elena Arias Demo · Apoderado'));
     assert.ok(view.text().includes('Se conversó con las partes y se aclaró el mensaje.'));
     assert.equal(view.buttons('Resolver reporte').length, 0, 'un reporte resuelto no se vuelve a resolver');
     await view.click('Todos');
@@ -199,7 +204,7 @@ test('resolver reporte: sin motivo no hay petición; con motivo queda Resuelto y
     assert.deepEqual(JSON.parse(String(view.posts()[0].data)), { reason: 'Se habló con la familia.' });
     assert.equal(view.dialog(), undefined);
     assert.equal(view.rows().length, 0, 'sale de «Abiertos»');
-    assert.equal(view.store.messaging.alerts.filter(a => a.type === 'MESSAGE_REPORTED' && a.status === 'OPEN').length, 0, 'la alerta vinculada también quedó resuelta');
+    assert.equal(view.store.messaging.alerts.filter(a => a.type === 'MESSAGE_REPORTED' && a.status === 'OPEN' && a.reportId !== null).length, 0, 'la alerta vinculada también quedó resuelta');
     await view.click('Resueltos');
     assert.equal(view.rows().length, 2);
     assert.ok(view.text().includes('Motivo: Se habló con la familia.'));
@@ -214,61 +219,117 @@ test('resolver un reporte ya resuelto (409) muestra el mensaje por código y no 
   await mount({ wrap: inner => config => (/resolve$/.test(config.url ?? '') ? Promise.reject(httpError(config, 409, { error: 'Conflict', message: 'PRIVATE DETAIL', code: 'REPORT_ALREADY_RESOLVED' })) : inner(config)) }, async view => {
     await view.click('Resolver reporte');
     await view.type('Motivo', view.dialog()!);
+    const reportReads = reads(view, 'reports').length;
     await view.submit(view.dialog()!);
     const dialog = view.dialog()!;
     assert.ok(dialog, 'el diálogo sigue abierto');
-    assert.ok(text(dialog).includes('El reporte ya fue resuelto. Actualiza la lista.'));
+    assert.ok(text(dialog).includes('El reporte ya fue resuelto. La lista se está actualizando.'));
+    assert.equal(reads(view, 'reports').length, reportReads + 1, 'la lista se recargó');
     noTechnical(text(dialog));
     await view.click('Cancelar', 0, dialog);
     assert.equal(view.dialog(), undefined);
   });
 });
 
-test('alertas: la de mensaje reportado ofrece «Resolver reporte» y la de término bloqueado «Resolver alerta»; sin conversación no se supervisa', async () => {
+test('alertas: columnas con usuario y alumno, «Resolver alerta» en todas las abiertas salvo la huérfana, que muestra un aviso', async () => {
   await mount({}, async view => {
     await view.click('Alertas');
-    assert.equal(view.rows().length, 3);
+    assert.equal(view.rows().length, 4);
     const t = view.text();
-    for (const expected of ['Tipo', 'Detalle', 'Término bloqueado', 'Mensaje reportado', 'El mensaje no corresponde a la actividad.', 'Intento de envío bloqueado por término filtrado: Frase de ejemplo']) {
+    const headers = view.renderer.root.findAllByType('th');
+    assert.deepEqual(headers.map(th => text(th)), ['Fecha y hora', 'Tipo', 'Usuario', 'Alumno', 'Detalle', 'Estado', 'Acciones']);
+    assert.match(headers[6].props.className, /text-right/, 'Acciones alineado con sus botones');
+    for (const expected of ['Término bloqueado', 'Mensaje reportado', 'El mensaje no corresponde a la actividad.', 'Intento de envío bloqueado por término filtrado: Frase de ejemplo',
+      'Carlos Huamán Demo · Docente', 'Elena Arias Demo · Apoderado', 'Rosa Quispe Demo · Docente', 'Luis Arias Demo', 'Ana Arias Demo']) {
       assert.ok(t.includes(expected), expected);
     }
-    assert.equal(view.buttons('Resolver reporte').length, 1);
-    assert.equal(view.buttons('Resolver alerta').length, 2);
-    // 3 alertas abiertas, una sin conversación: solo 2 pueden leerse.
-    assert.equal(view.buttons('Leer conversación supervisada').length, 2);
+    assert.equal(view.buttons('Resolver reporte').length, 0, 'ya no hay «Resolver reporte» en alertas');
+    assert.equal(view.buttons('Resolver alerta').length, 3, 'la huérfana no tiene botón');
+    // Sin conversación: no se supervisa y el alumno es «No aplica».
     const nullRow = view.rows().find(row => text(row).includes('Frase de ejemplo'))!;
     assert.equal(view.buttons('Leer conversación supervisada', nullRow).length, 0);
     assert.equal(view.buttons('Resolver alerta', nullRow).length, 1);
+    assert.ok(text(nullRow).includes('No aplica'));
+    // Huérfana sin nombres: fallback y aviso, sin botón de resolver.
+    const orphan = view.rows().find(row => text(row).includes('Reporte antiguo de un mensaje ya eliminado.'))!;
+    assert.ok(text(orphan).includes('No disponible'));
+    assert.ok(text(orphan).includes('El mensaje reportado ya no está disponible.'));
+    assert.equal(view.buttons('Resolver alerta', orphan).length, 0);
+    assert.equal(view.buttons('Leer conversación supervisada', orphan).length, 1);
     noTechnical(t);
+    assert.ok(!/\b(960|961|970|990)\b/.test(t), 'sin ids de usuario');
   });
 });
 
-test('resolver alerta de término bloqueado: POST a alerts/{id}/resolve y no toca los reportes', async () => {
+test('resolver alerta de término bloqueado: POST a alerts/{id}/resolve, el modal lo describe y no toca los reportes', async () => {
   await mount({}, async view => {
     await view.click('Alertas');
     const reportsOpenBefore = view.store.messaging.reports.filter(r => r.status === 'OPEN').length;
-    await view.click('Resolver alerta', 0);
+    const blockedRow = view.rows().find(row => text(row).includes('Frase de ejemplo'))!;
+    await view.click('Resolver alerta', 0, blockedRow);
     const dialog = view.dialog()!;
+    assert.ok(text(dialog).includes('La alerta quedará cerrada con tu motivo.'));
     await view.type('Término revisado', dialog);
     await view.submit(dialog);
     assert.equal(view.posts().length, 1);
     assert.match(view.posts()[0].url ?? '', /^\/v1\/management\/messaging\/alerts\/\d+\/resolve$/);
-    assert.equal(view.rows().length, 2);
+    assert.equal(view.rows().length, 3);
     assert.equal(view.store.messaging.reports.filter(r => r.status === 'OPEN').length, reportsOpenBefore);
     await view.click('Todos');
-    assert.equal(view.rows().length, 4);
+    assert.equal(view.rows().length, 5);
   });
 });
 
-test('resolver la alerta de mensaje reportado usa el endpoint del reporte (D2)', async () => {
+test('resolver la alerta de mensaje reportado llama a alerts/{id}/resolve (no a reports) y cierra también el reporte', async () => {
   await mount({}, async view => {
     await view.click('Alertas');
-    await view.click('Resolver reporte');
+    const reportedRow = view.rows().find(row => text(row).includes('El mensaje no corresponde a la actividad.'))!;
+    await view.click('Resolver alerta', 0, reportedRow);
+    assert.ok(text(view.dialog()!).includes('Se cerrará la alerta y también su reporte, si sigue abierto.'));
     await view.type('Aclarado', view.dialog()!);
     await view.submit(view.dialog()!);
-    assert.match(view.posts()[0].url ?? '', /\/reports\/\d+\/resolve$/);
-    assert.equal(view.store.messaging.reports.filter(r => r.status === 'OPEN').length, 0);
-    assert.equal(view.rows().length, 2);
+    assert.equal(view.posts().length, 1);
+    assert.match(view.posts()[0].url ?? '', /\/alerts\/\d+\/resolve$/);
+    assert.ok(!view.calls.some(call => /\/reports\/\d+\/resolve$/.test(call.url ?? '')), 'no se llama a reports/{id}/resolve');
+    assert.equal(view.store.messaging.reports.filter(r => r.status === 'OPEN').length, 0, 'el reporte quedó cerrado por el backend');
+    assert.equal(view.dialog(), undefined);
+    assert.equal(view.rows().length, 3);
+    await view.click('Resueltos');
+    assert.ok(view.text().includes('Resuelto por Dirección Escolar Demo el '));
+  });
+});
+
+test('resolver una alerta huérfana (409 ALERT_REPORT_NOT_AVAILABLE): mensaje claro, modal abierto y la lista se recarga', async () => {
+  const store = createMockStore();
+  const orphan = store.messaging.alerts.find(a => a.type === 'MESSAGE_REPORTED' && a.reportId === null)!;
+  let stale = true;
+  // La primera lista llega desactualizada (la huérfana aparece con vínculos): así el botón existe y el backend responde 409.
+  await mount({ store, wrap: inner => async config => {
+    const reply = await inner(config);
+    if (stale && config.method === 'get' && /alerts$/.test(config.url ?? '')) {
+      const data = reply.data as { content: Array<{ id: number; reportId: number | null; messageId: number | null }> };
+      reply.data = { ...data, content: data.content.map(item => (item.id === orphan.id ? { ...item, reportId: 1, messageId: 1 } : item)) };
+    }
+    return reply;
+  } }, async view => {
+    await view.click('Alertas');
+    const row = view.rows().find(r => text(r).includes('Reporte antiguo de un mensaje ya eliminado.'))!;
+    await view.click('Resolver alerta', 0, row);
+    await view.type('Intento', view.dialog()!);
+    const alertReads = reads(view, 'alerts').length;
+    stale = false;
+    await view.submit(view.dialog()!);
+    const dialog = view.dialog()!;
+    assert.ok(dialog, 'el modal sigue abierto con el error visible');
+    assert.ok(text(dialog).includes('El mensaje reportado ya no está disponible, por lo que esta alerta no se puede resolver. La lista se está actualizando.'));
+    assert.ok(dialog.findAll(node => node.props.role === 'alert').length >= 1);
+    assert.equal(reads(view, 'alerts').length, alertReads + 1, 'la lista se recargó');
+    noTechnical(text(dialog));
+    await view.click('Cancelar', 0, dialog);
+    const fresh = view.rows().find(r => text(r).includes('Reporte antiguo de un mensaje ya eliminado.'))!;
+    assert.equal(view.buttons('Resolver alerta', fresh).length, 0, 'tras recargar ya no ofrece el botón');
+    assert.ok(text(fresh).includes('El mensaje reportado ya no está disponible.'));
+    assert.equal(orphan.status, 'OPEN', 'la alerta sigue abierta');
   });
 });
 
@@ -469,18 +530,19 @@ test('supervisión: el foco pasa al título al aparecer el hilo y «Cargar anter
   });
 });
 
-test('alerta MESSAGE_REPORTED huérfana y resuelta no rompe la página; la abierta huérfana solo ofrece «Resolver alerta»', async () => {
+test('alerta MESSAGE_REPORTED huérfana y resuelta no rompe la página; la abierta huérfana no ofrece resolver y avisa', async () => {
   const store = createMockStore();
   const base = store.messaging.alerts.find(a => a.type === 'MESSAGE_REPORTED' && a.status === 'RESOLVED')!;
   store.messaging.alerts.push({ ...base, id: store.messaging.nextId(), conversationId: null, messageId: null, reportId: null, detail: 'Alerta huérfana resuelta' });
   store.messaging.alerts.push({ ...base, id: store.messaging.nextId(), conversationId: null, messageId: null, reportId: null, status: 'OPEN', detail: 'Alerta huérfana abierta',
-    resolvedByUserId: null, resolutionReason: null, resolvedAt: null });
+    resolvedByUserId: null, resolutionReason: null, resolvedAt: null, resolvedByName: null });
   await mount({ store }, async view => {
     await view.click('Alertas');
     assert.ok(!view.text().includes('No se pudieron cargar las alertas'));
     const open = view.rows().find(row => text(row).includes('Alerta huérfana abierta'))!;
-    assert.equal(view.buttons('Resolver alerta', open).length, 1);
+    assert.equal(view.buttons('Resolver alerta', open).length, 0);
     assert.equal(view.buttons('Resolver reporte', open).length, 0);
+    assert.ok(text(open).includes('El mensaje reportado ya no está disponible.'));
     assert.equal(view.buttons('Leer conversación supervisada', open).length, 0);
     await view.click('Resueltos');
     assert.ok(!view.text().includes('No se pudieron cargar las alertas'));
@@ -488,6 +550,7 @@ test('alerta MESSAGE_REPORTED huérfana y resuelta no rompe la página; la abier
     assert.ok(resolved);
     assert.equal(view.buttons('Leer conversación supervisada', resolved).length, 0);
     assert.equal(view.buttons('Resolver alerta', resolved).length, 0);
+    assert.ok(!text(resolved).includes('ya no está disponible'), 'el aviso solo aplica a las abiertas');
   });
 });
 
@@ -584,6 +647,7 @@ test('los bloqueos del filtro y los reportes de mensajería (#187) alimentan las
     assert.equal(created.messageId, null);
     assert.equal(created.detail, `Intento de envío bloqueado por término filtrado: ${MOCK_BLOCKED_TERM}`);
     await view.click('Alertas');
-    assert.equal(view.rows().length, 4);
+    assert.equal(view.rows().length, 5);
+    assert.ok(view.text().includes('Rosa Quispe Demo · Docente'), 'la alerta nueva trae el nombre del usuario');
   });
 });

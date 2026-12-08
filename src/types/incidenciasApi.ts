@@ -58,3 +58,19 @@ export interface IncidenciasPage {
   totalElements: number;
   totalPages: number;
 }
+
+/**
+ * GET /v1/management/incidents (FRONT #209, solo ADMINISTRADOR). Todos los filtros son opcionales.
+ * `from` y `to` son `LocalDate` (YYYY-MM-DD) inclusivas en America/Lima; a diferencia del docente, no se llaman `dateFrom`/`dateTo`.
+ */
+export interface ManagementIncidentsQuery {
+  sectionId?: number;
+  studentId?: number;
+  severity?: GravedadIncidencia;
+  from?: string;
+  to?: string;
+  /** Base 0 (por defecto 0). */
+  page?: number;
+  /** 1..100 (por defecto 20). */
+  size?: number;
+}

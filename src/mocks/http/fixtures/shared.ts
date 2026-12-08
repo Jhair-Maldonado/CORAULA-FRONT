@@ -17,6 +17,7 @@ import type { StaffAccountSummary } from '@/types/staffAccountApi';
 import type { AuditDetailResponse } from '@/types/auditApi';
 import type { SecurityAlertResponse } from '@/types/securityAlertsApi';
 import { seedNotifications, type MockNotifications } from './notifications';
+import { seedMessaging, type MockMessaging } from './messaging';
 
 /** `accountActive`: estado de la cuenta de acceso, independiente de `active` (el docente). */
 export interface MockTeacher extends TeacherResponse { personId: number; email: string | null; accountActive: boolean }
@@ -110,6 +111,8 @@ export interface MockStore {
   securityAlerts: SecurityAlertResponse[];
   /** Bandeja de notificaciones de cada rol; PATCH .../read las modifica en memoria. */
   notifications: MockNotifications;
+  /** Conversaciones, mensajes y reportes de la mensajería supervisada (FRONT #187). */
+  messaging: MockMessaging;
   /** Claves de idempotencia del alta de criterios: `${usuario}|${clave}` → resultado del primer intento (curso, periodo y huella). */
   criterionKeys: Map<string, MockCriterionKey>;
 }
@@ -325,6 +328,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     audit: [],
     securityAlerts: [],
     notifications: seedNotifications(now()),
+    messaging: seedMessaging(now),
     criterionKeys: new Map(),
   };
   store.justifications = [...seedJustifications(store), ...seedAttendanceJustificationDay(store)];

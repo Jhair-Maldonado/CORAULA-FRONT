@@ -6,6 +6,7 @@ import type { TeacherResponse } from '@/types/teacherApi';
 import type { SchoolDay } from '@/types/scheduleApi';
 import { asObject, fail, ok, pageOf, pageParams, positiveInt, type MockRequest, type MockRoute } from '../mockHttp';
 import { MOCK_USERS } from '../mockAuth';
+import { isRealDay } from '@/lib/limaClock';
 import type { EvaluationCriterion } from '@/types/evaluationApi';
 import type { JustificationDecisionRequest } from '@/types/guardianJustificationsApi';
 import {
@@ -509,6 +510,37 @@ const academicRoutes: MockRoute[] = [
           && (from === null || Date.parse(a.createdAt) >= from) && (to === null || Date.parse(a.createdAt) < to))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id - a.id);
       return ok(pageOf(list, paging.page, paging.size));
+    },
+  },
+  {
+    // Réplica de ManagementIncidentController: filtros validados (400), fechas LocalDate de Lima inclusivas, orden occurredAt DESC, id DESC.
+    method: 'GET', pattern: '/v1/management/incidents', roles: ADMIN_ONLY,
+    handler: ({ store, query }) => {
+      const invalid = () => fail(400, 'Los filtros de incidencias no son válidos.', 'INCIDENT_VALIDATION_ERROR');
+      const paging = pageParams(query);
+      if (!paging) return invalid();
+      const sectionId = query.sectionId === undefined ? null : positiveInt(query.sectionId);
+      const studentId = query.studentId === undefined ? null : positiveInt(query.studentId);
+      if ((query.sectionId !== undefined && sectionId === null) || (query.studentId !== undefined && studentId === null)) return invalid();
+      if (query.severity !== undefined && !['LEVE', 'MODERADA', 'GRAVE'].includes(query.severity)) return invalid();
+      if ((query.from !== undefined && !isRealDay(query.from)) || (query.to !== undefined && !isRealDay(query.to))) return invalid();
+      if (query.from !== undefined && query.to !== undefined && query.from > query.to) return invalid();
+      const list = store.incidents
+        .filter(i => (sectionId === null || i.sectionId === sectionId) && (studentId === null || i.studentId === studentId)
+          && (query.severity === undefined || i.severity === query.severity)
+          && (query.from === undefined || limaDayOf(new Date(i.occurredAt)) >= query.from)
+          && (query.to === undefined || limaDayOf(new Date(i.occurredAt)) <= query.to))
+        .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt) || b.id - a.id);
+      return ok(pageOf(list, paging.page, paging.size));
+    },
+  },
+  {
+    method: 'GET', pattern: '/v1/management/incidents/:id', roles: ADMIN_ONLY,
+    handler: ({ store, params }) => {
+      const id = positiveInt(params.id);
+      if (id === null) return fail(400, 'El identificador de la incidencia no es válido.', 'INCIDENT_VALIDATION_ERROR');
+      const incident = store.incidents.find(i => i.id === id);
+      return incident ? ok(incident) : fail(404, 'La incidencia no existe.', 'INCIDENT_NOT_FOUND');
     },
   },
   {

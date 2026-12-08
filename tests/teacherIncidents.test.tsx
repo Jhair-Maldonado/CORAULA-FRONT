@@ -5,7 +5,6 @@ import { act, create, type ReactTestRenderer, type ReactTestInstance } from 'rea
 import { AxiosError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
 import ModalReportarIncidencia from '../feature/docente/vistas/chat/ModalReportarIncidencia';
 import VistaIncidenciasDocente from '../feature/docente/vistas/incidencias/vistaIncidenciasDocente';
-import VistaChatDocente from '../feature/docente/vistas/chat/vistaChatDocente';
 import { DocenteSessionProvider } from '../src/app/docente/components/DocenteSessionContext';
 import {
   teacherIncidentsService,
@@ -376,18 +375,18 @@ test('incidents view shows history load errors with a retry', async () => {
 
 // ---------- Modal del chat ----------
 
-const mensaje = { id: 'm1', remitente: 'contacto' as const, texto: 'hola', hora: '10:00' };
-const MENSAJERIA = 'Módulo en construcción: la mensajería del chat es de demostración; el mensaje no se adjunta como evidencia de la incidencia.';
+const mensaje = { id: 41, text: 'hola', timeLabel: '02/11/2026 10:00' };
 
-test('chat report modal registers in the backend without evidenceMessageId and keeps the notice only for messaging', async () => {
+test('chat report modal registers in the backend without evidenceMessageId and without any simulation notice', async () => {
   await withTeacherStubs(async () => {
     await withAdapter(call => ({ status: 201, data: echo(call, 7) }), async calls => {
-      const reported: [IncidenciaResponse, string][] = [];
+      const reported: [IncidenciaResponse, number][] = [];
       let r!: ReactTestRenderer;
       await act(async () => { r = create(<ModalReportarIncidencia isOpen onClose={() => {}} studentName="ana torres" mensaje={mensaje} onReported={(i, id) => { reported.push([i, id]); }} />); });
       try {
         await waitFor(() => r.root.findByProps({ 'aria-label': 'Estudiante de la incidencia' }).props.value === 50);
-        assert.deepEqual(notices(r), [MENSAJERIA]);
+        assert.deepEqual(notices(r), []);
+        assert.ok(text(r.root).includes('Mensaje de la conversación'));
         assert.doesNotMatch(text(r.root), /no se guarda|Simulación/);
         await act(async () => { r.root.findByType('textarea').props.onChange({ target: { value: 'Insulto en el chat' } }); });
         await act(async () => { await r.root.findByType('form').props.onSubmit({ preventDefault() {} }); });
@@ -399,7 +398,7 @@ test('chat report modal registers in the backend without evidenceMessageId and k
         assert.deepEqual({ ...body, occurredAt: undefined }, { sectionCourseId: 10, enrollmentId: 50, occurredAt: undefined, location: 'Chat / Canal virtual', severity: 'MODERADA', description: 'Insulto en el chat', actionsTaken: null });
         assert.equal(reported.length, 1);
         assert.equal(reported[0][0].id, 7);
-        assert.equal(reported[0][1], 'm1');
+        assert.equal(reported[0][1], 41);
         assert.ok(text(r.root).includes('Incidencia registrada en el historial.'));
       } finally { await act(async () => { r.unmount(); }); }
     });
@@ -433,26 +432,3 @@ test('chat report modal requires a real student and handles code errors and unce
   });
 });
 
-test('teacher chat marks the message and confirms only after the backend registers the incident', async () => {
-  await withTeacherStubs(async () => {
-    await withAdapter(call => ({ status: 201, data: echo(call, 8) }), async calls => {
-      let r!: ReactTestRenderer;
-      await act(async () => { r = create(<VistaChatDocente />, { createNodeMock: () => ({ scrollIntoView() {} }) }); });
-      try {
-        const flags = () => r.root.findAll(n => typeof n.type === 'string' && String(n.props['aria-label']).startsWith('Reportar incidencia para'));
-        await waitFor(() => flags().length > 0);
-        await act(async () => { flags()[0].props.onClick(); });
-        const select = () => r.root.findByProps({ 'aria-label': 'Estudiante de la incidencia' });
-        await waitFor(() => select().findAllByType('option').length > 1);
-        await act(async () => { select().props.onChange({ target: { value: '50' } }); });
-        const form = () => r.root.findAll(n => n.type === 'form' && n.findAll(c => c.type === 'textarea').length > 0)[0];
-        await act(async () => { form().findByType('textarea').props.onChange({ target: { value: 'Insulto en el chat' } }); });
-        await act(async () => { await form().props.onSubmit({ preventDefault() {} }); });
-        assert.equal(calls.filter(c => c.method === 'post').length, 1);
-        const body = text(r.root);
-        assert.ok(body.includes('Incidencia registrada para Ana Torres.'));
-        assert.doesNotMatch(body, /Simulación: la incidencia no se registró/);
-      } finally { await act(async () => { r.unmount(); }); }
-    });
-  });
-});

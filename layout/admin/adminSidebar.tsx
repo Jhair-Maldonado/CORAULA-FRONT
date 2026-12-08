@@ -28,7 +28,8 @@ import {
   FingerPrintIcon,
   SquareLockPasswordIcon,
   UserMultiple02Icon,
-  Notification01Icon
+  Notification01Icon,
+  Alert02Icon
 } from 'hugeicons-react';
 import { CHANGE_PASSWORD_ROUTE } from '@/utils/authRoutes';
 
@@ -78,6 +79,7 @@ const MENU_SECTIONS: MenuSection[] = [
         { name: 'Horarios', path: '/administrador/horario', icon: Calendar01Icon },
       { name: 'Matrícula', path: '/administrador/matricula', icon: LicenseIcon },
       { name: 'Justificaciones', path: '/administrador/justificaciones', icon: LicenseIcon, action: 'justification.read' },
+      { name: 'Incidencias', path: '/administrador/incidencias', icon: Alert02Icon, action: 'incident.read' },
       { name: 'Vacantes', path: '/administrador/vacantes', icon: UserAdd01Icon, badge: 12 },
     ]
   },
@@ -87,7 +89,7 @@ const MENU_SECTIONS: MenuSection[] = [
       { name: 'Personal', path: '/administrador/personal', icon: UserMultiple02Icon, action: 'staff.manage' },
       { name: 'Huella Digital', path: '/administrador/registroHuella', icon: FingerPrintIcon },
       { name: 'Auditoría', path: '/administrador/auditoria', icon: Shield01Icon, action: 'audit.read' },
-      { name: 'Chat', path: '/administrador/mensajeria', icon: Comment01Icon, badge: 3 },
+      { name: 'Mensajería', path: '/administrador/mensajeria', icon: Comment01Icon, action: 'messagingModeration.read' },
     ]
   }
 ];

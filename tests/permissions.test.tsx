@@ -28,7 +28,7 @@ test('el lector de la matriz rechaza formatos desconocidos', () => {
   assert.throws(() => parseMatriz('version: 1\nroles: [ADMINISTRADOR]\nextra: 1\n'), /desconocida/);
   assert.throws(() => parseMatriz('version: 1\nroles: [ADMINISTRADOR]\nendpoints:\n  - metodo: GET\n    ruta: /x\n    roles: [OTRO]\n'), /Rol fuera/);
   assert.throws(() => parseMatriz('version: 1\nroles: [ADMINISTRADOR]\nendpoints:\n  - metodo: GET\n    ruta: /x\n    roles: [ADMINISTRADOR]\n'), /Solo 1 entradas/);
-  assert.ok(matriz.endpoints.length >= 130);
+  assert.ok(matriz.endpoints.length >= 175);
 });
 
 test('el lector de la matriz acepta fin de línea CRLF', () => {
@@ -138,9 +138,9 @@ function renderSidebar(session: Auth): string[] {
 test('la barra lateral muestra solo los ítems permitidos a cada rol', () => {
   const admin = sidebarLabels(auth('ADMINISTRADOR')).join('|');
   const directivo = sidebarLabels(auth('DIRECTIVO')).join('|');
-  for (const item of ['Periodos', 'Justificaciones', 'Personal', 'Auditoría']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
+  for (const item of ['Periodos', 'Justificaciones', 'Incidencias', 'Personal', 'Auditoría', 'Mensajería']) assert.match(admin, new RegExp(item), `ADMINISTRADOR ve ${item}`);
   for (const item of ['Periodos', 'Justificaciones']) assert.match(directivo, new RegExp(item), `DIRECTIVO ve ${item}`);
-  assert.doesNotMatch(directivo, /Personal|Auditoría/);
+  assert.doesNotMatch(directivo, /Personal|Auditoría|Incidencias|Mensajería/);
   assert.match(directivo, /Dashboard/);
   assert.doesNotMatch(sidebarLabels(auth('ADMINISTRADOR', { sessionValid: false })).join('|'), /Personal/);
 });
@@ -162,4 +162,23 @@ test('los roles de cada ruta del mock coinciden con la matriz del backend', () =
   }
   assert.ok(comparadas >= 40, `solo se compararon ${comparadas} rutas`);
   assert.deepEqual(diferencias, []);
+});
+
+test('mensajería (FRONT #187): leer, escribir y reportar para docente, apoderado y alumno; iniciar solo docente y apoderado; docentes del hijo solo el apoderado', () => {
+  for (const action of ['conversation.read', 'conversation.send', 'message.report'] as const) {
+    for (const role of ['DOCENTE', 'APODERADO', 'ESTUDIANTE']) assert.equal(can(role, action), true, `${role} ${action}`);
+    for (const role of ['ADMINISTRADOR', 'DIRECTIVO']) assert.equal(can(role, action), false, `${role} ${action}`);
+  }
+  assert.deepEqual([...rolesFor('conversation.start')].sort(), ['APODERADO', 'DOCENTE']);
+  assert.equal(can('ESTUDIANTE', 'conversation.start'), false);
+  assert.deepEqual([...rolesFor('conversation.teachers')], ['APODERADO']);
+  assert.equal(can('DOCENTE', 'conversation.teachers'), false);
+});
+
+test('moderación de mensajería (FRONT #188): las cuatro acciones son solo de ADMINISTRADOR', () => {
+  for (const action of ['messagingModeration.read', 'messagingModeration.resolve', 'messagingTerm.manage', 'conversation.supervise'] as const) {
+    assert.deepEqual([...rolesFor(action)], ['ADMINISTRADOR'], action);
+    assert.equal(can('ADMINISTRADOR', action), true, action);
+    for (const role of ['DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE']) assert.equal(can(role, action), false, `${role} ${action}`);
+  }
 });

@@ -33,6 +33,8 @@ export const ACTION_ROLES = {
   /** Alertas de seguridad (FRONT #186): consultarlas y registrar su revisión, solo ADMINISTRADOR. */
   'securityAlert.read': [A],
   'securityAlert.review': [A],
+  /** Bandeja de incidencias de la Dirección (FRONT #209): lista y detalle, solo ADMINISTRADOR. */
+  'incident.read': [A],
   'student.create': [A],
   'enrollment.withdraw': [A],
   'enrollment.create': [A],
@@ -61,6 +63,21 @@ export const ACTION_ROLES = {
   'student.import.confirm': [A],
   /** Bandeja de notificaciones propia (FRONT #185): la campana y la vista de notificaciones, para los cinco roles. */
   'notifications.inbox': [A, D, DO, AP, ES],
+  /** Mensajería supervisada (FRONT #187): ver conversaciones y mensajes, escribir y reportar, en los portales docente, apoderado y alumno. */
+  'conversation.read': [DO, AP, ES],
+  'conversation.send': [DO, AP, ES],
+  'message.report': [DO, AP, ES],
+  /** Iniciar una conversación: docente y apoderado; el alumno solo responde. */
+  'conversation.start': [DO, AP],
+  /** Docentes contactables de un hijo (solo el apoderado elige docente al iniciar). */
+  'conversation.teachers': [AP],
+  /** Moderación de la mensajería por la Dirección (FRONT #188): bandejas de reportes y alertas, y resolverlos con un motivo. */
+  'messagingModeration.read': [A],
+  'messagingModeration.resolve': [A],
+  /** Lista de términos filtrados: ver, agregar y eliminar. */
+  'messagingTerm.manage': [A],
+  /** Lectura supervisada de una conversación, con motivo y auditoría por página. */
+  'conversation.supervise': [A],
 } as const satisfies Record<string, readonly BackendRole[]>;
 
 /** Nombre de una acción del catálogo. */
@@ -94,6 +111,7 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'audit.read': [ep('GET', '/audit'), ep('GET', '/audit/{id}')],
   'securityAlert.read': [ep('GET', '/security-alerts')],
   'securityAlert.review': [ep('POST', '/security-alerts/{id}/review')],
+  'incident.read': [ep('GET', '/incidents'), ep('GET', '/incidents/{id}')],
   'student.create': [ep('POST', '/students')],
   'enrollment.withdraw': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/withdraw')],
   'enrollment.create': [ep('POST', '/students/{studentId}/enrollments')],
@@ -130,6 +148,29 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
     { metodo: 'GET', ruta: '/api/v1/me/notifications' },
     { metodo: 'PATCH', ruta: '/api/v1/me/notifications/{id}/read' },
   ],
+  'conversation.read': [
+    { metodo: 'GET', ruta: '/api/v1/me/conversations' },
+    { metodo: 'GET', ruta: '/api/v1/me/conversations/{id}' },
+    { metodo: 'GET', ruta: '/api/v1/me/conversations/{id}/messages' },
+  ],
+  'conversation.send': [{ metodo: 'POST', ruta: '/api/v1/me/conversations/{id}/messages' }],
+  'message.report': [{ metodo: 'POST', ruta: '/api/v1/me/conversations/{id}/messages/{messageId}/reports' }],
+  'conversation.start': [{ metodo: 'POST', ruta: '/api/v1/me/conversations' }],
+  'conversation.teachers': [{ metodo: 'GET', ruta: '/api/v1/guardian/students/{studentId}/teachers' }],
+  'messagingModeration.read': [
+    { metodo: 'GET', ruta: '/api/v1/management/messaging/reports' },
+    { metodo: 'GET', ruta: '/api/v1/management/messaging/alerts' },
+  ],
+  'messagingModeration.resolve': [
+    { metodo: 'POST', ruta: '/api/v1/management/messaging/reports/{id}/resolve' },
+    { metodo: 'POST', ruta: '/api/v1/management/messaging/alerts/{id}/resolve' },
+  ],
+  'messagingTerm.manage': [
+    { metodo: 'GET', ruta: '/api/v1/management/messaging/terms' },
+    { metodo: 'POST', ruta: '/api/v1/management/messaging/terms' },
+    { metodo: 'DELETE', ruta: '/api/v1/management/messaging/terms/{id}' },
+  ],
+  'conversation.supervise': [{ metodo: 'POST', ruta: '/api/v1/management/messaging/conversations/{id}/supervise' }],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */

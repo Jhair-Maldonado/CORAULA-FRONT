@@ -3,7 +3,7 @@
 ## Qué es y qué no es
 `src/config/permissions.ts` es el catálogo central de lo que cada rol puede **hacer en la UI** (mostrar un botón, abrir una vista, habilitar una acción). Solo controla la interfaz: la autorización real es del backend (`SecurityConfiguration` y `@PreAuthorize`), que responde 403 aunque la UI deje intentar. Ocultar un botón no protege nada.
 
-Fuente de los roles: `docs/permisos/matriz.yaml` del backend. El frontend guarda una copia en `tests/fixtures/permisos-matriz.yaml` (con el commit de origen en su primera línea) y `tests/permissions.test.tsx` comprueba que cada acción coincida con ella.
+Fuente de los roles: `docs/permisos/matriz.yaml` del backend. El frontend guarda una copia en `tests/fixtures/permisos-matriz.yaml` (con el commit de origen en su primera línea) y `tests/permissions.test.tsx` comprueba que cada acción coincida con ella. El lector del fixture (`tests/helpers/permisosMatriz.ts`) entiende `publico`, `fuera_de_mvc` y `dispositivo: true` (endpoints de dispositivo, sin roles de usuario).
 
 ## Piezas
 - `ACTION_ROLES`: acción → roles (`<entidad>.<verbo>`, por ejemplo `period.manage`).
@@ -13,7 +13,10 @@ Fuente de los roles: `docs/permisos/matriz.yaml` del backend. El frontend guarda
 - `useCan(action)` (`src/hooks/useCan.ts`): hook para las vistas. Llámalo antes de cualquier `return` temprano.
 - `FORBIDDEN_ACTION_MESSAGE` e `isForbidden(error)`: texto uniforme para el 403 de una escritura («No tienes permiso para esta acción.»). Los 403 de lectura conservan su mensaje propio.
 - `src/utils/authRoutes.ts`: helpers de rol para login y guards (`isStaffRole`, `isPortalUserRole`, `portalPathForRole`); no deciden permisos de acciones.
+- `incident.read` (FRONT #209): bandeja de incidencias de la Dirección (`GET /api/v1/management/incidents` y `/{id}`), solo ADMINISTRADOR; alimenta el ítem «Incidencias» del menú y la vista.
 - `notifications.inbox` (FRONT #185): bandeja propia de notificaciones (`GET /api/v1/me/notifications` y `PATCH .../{id}/read`) para los cinco roles; `NotificationBell` solo se muestra y consulta si la sesión puede ejecutarla.
+- Mensajería (FRONT #187): `conversation.read` (`GET /api/v1/me/conversations`, `/{id}` y `/{id}/messages`), `conversation.send` (`POST .../{id}/messages`) y `message.report` (`POST .../{id}/messages/{messageId}/reports`) para docente, apoderado y alumno; `conversation.start` (`POST /api/v1/me/conversations`) solo docente y apoderado, y `conversation.teachers` (`GET /api/v1/guardian/students/{studentId}/teachers`) solo apoderado. Se separó `conversation.teachers` porque el formato asocia una lista de roles a cada acción y la matriz difiere por endpoint. Ver `docs/modulos/mensajeria.md`.
+- Moderación de mensajería (FRONT #188, solo ADMINISTRADOR): `messagingModeration.read` (`GET /api/v1/management/messaging/reports` y `/alerts`), `messagingModeration.resolve` (`POST .../reports/{id}/resolve` y `.../alerts/{id}/resolve`), `messagingTerm.manage` (`GET`, `POST` y `DELETE .../terms`) y `conversation.supervise` (`POST .../conversations/{id}/supervise`). La vista pide `messagingModeration.read` antes de cualquier petición; los botones de resolver, el alta y baja de términos y la lectura supervisada se condicionan por su acción. La matriz del backend ya las incluye (`tests/fixtures/permisos-matriz.yaml`). Ver `docs/modulos/admin-mensajeria.md`.
 
 ## Cómo añadir una acción
 1. Verifica el endpoint y sus roles en la matriz del backend (`docs/permisos/matriz.yaml`).
@@ -27,3 +30,5 @@ Cuando cambie `docs/permisos/matriz.yaml` en el backend, se abre un issue en el 
 
 ## Pendientes
 - Resuelto: la matriz del backend (@ 3352104) ya restringe la auditoría a ADMINISTRADOR; `audit.read` y las rutas simuladas de auditoría se alinearon.
+- Fixture actualizado a la matriz completa de `develop` @ 94ff884 (FRONT #187): añade `GET /api/v1/guardian/students/{studentId}/teachers` (BACK #194) respecto de @ 1540646; las acciones existentes no cambiaron.
+- Fixture anterior, de `develop` @ 1540646 (FRONT #209): añade los endpoints de dispositivo (`/api/v1/devices/...`, sin roles) y las incidencias de gestión. Las acciones existentes no cambiaron.

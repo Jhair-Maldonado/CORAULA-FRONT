@@ -10,8 +10,8 @@ import { StudentProfileProvider } from '@/components/alumno/StudentProfileContex
 import { AvisoModuloSimulado } from '@/components/ui/AvisoModuloSimulado';
 import { Menu } from 'lucide-react';
 
-/** Rutas del portal que ya muestran datos reales (FRONT #171, #172, #173 y #174): sin aviso de «módulo en construcción». */
-const REAL_DATA_PATHS: readonly string[] = ['/alumno', '/alumno/horario', '/alumno/asistencia', '/alumno/calificaciones'];
+/** Rutas del portal que ya muestran datos reales (FRONT #171, #172, #173, #174 y #187): sin aviso de «módulo en construcción». */
+const REAL_DATA_PATHS: readonly string[] = ['/alumno', '/alumno/horario', '/alumno/asistencia', '/alumno/calificaciones', '/alumno/mensajes'];
 const hasRealData = (path: string | null): boolean => REAL_DATA_PATHS.includes((path ?? '').replace(/\/+$/, '') || '/');
 
 function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
@@ -56,7 +56,7 @@ function AlumnoLayoutContent({ children }: { children: React.ReactNode }) {
 
         {/* Page Content */}
         <main className="flex-1 p-4 sm:p-6 w-full mx-auto pb-16 max-w-[1200px] flex flex-col">
-          {/* Inicio, horario, asistencia y calificaciones ya leen /v1/student/*; el aviso sigue en las vistas con datos de demostración: materiales (#52) y mensajes (#187). */}
+          {/* Inicio, horario, asistencia, calificaciones y mensajes ya leen datos reales; el aviso sigue en las vistas con datos de demostración: materiales (#52). */}
           <AvisoModuloSimulado activo={!hasRealData(pathname)} />
           {children}
         </main>

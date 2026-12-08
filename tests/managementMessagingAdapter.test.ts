@@ -48,11 +48,13 @@ test('reporte resuelto: muestra motivo y fecha de resolución y ya no ofrece res
   assert.equal(bare.resolutionLabel, 'Resuelto.');
 });
 
-test('alerta de mensaje reportado: tipo traducido, «Resolver reporte» sobre el reporte vinculado (D2) y puede supervisarse', () => {
+test('alerta de mensaje reportado: tipo traducido, «Resolver alerta» sobre la propia alerta (#199) y puede supervisarse', () => {
   const row = toAlertRow(alert());
   assert.equal(row.typeLabel, 'Mensaje reportado');
   assert.equal(row.detail, 'Lenguaje inapropiado');
-  assert.deepEqual(row.resolveAction, { kind: 'report', targetId: 7, label: 'Resolver reporte' });
+  assert.deepEqual(row.resolveAction, { kind: 'alert', targetId: 5, label: 'Resolver alerta' });
+  assert.equal(row.closesReport, true);
+  assert.equal(row.unavailableNotice, null);
   assert.equal(row.canSupervise, true);
   assert.equal(row.conversationId, 3);
   assert.equal(row.messageId, 11);
@@ -68,14 +70,21 @@ test('alerta de término bloqueado: «Resolver alerta» sobre sí misma; sin con
   assert.equal(withConversation.canSupervise, true);
 });
 
-test('alerta MESSAGE_REPORTED huérfana: abierta ofrece «Resolver alerta»; resuelta no ofrece nada; sin conversación no se supervisa', () => {
-  const open = toAlertRow(alert({ reportId: null, messageId: null }));
-  assert.deepEqual(open.resolveAction, { kind: 'alert', targetId: 5, label: 'Resolver alerta' });
-  assert.equal(open.canSupervise, true);
+test('alerta MESSAGE_REPORTED huérfana: la abierta no ofrece acción y avisa; resuelta no ofrece nada; sin conversación no se supervisa', () => {
+  for (const orphan of [{ reportId: null, messageId: null }, { reportId: null }, { messageId: null }]) {
+    const open = toAlertRow(alert(orphan));
+    assert.equal(open.resolveAction, null);
+    assert.equal(open.unavailableNotice, 'El mensaje reportado ya no está disponible.');
+    assert.equal(open.canSupervise, true);
+  }
+  const blockedOpen = toAlertRow(alert({ type: 'BLOCKED_TERM', reportId: null, messageId: null }));
+  assert.equal(blockedOpen.unavailableNotice, null);
+  assert.equal(blockedOpen.closesReport, false);
   const resolved = toAlertRow(alert({ reportId: null, messageId: null, conversationId: null, status: 'RESOLVED', resolvedByUserId: 900, resolutionReason: 'Revisado', resolvedAt: '2026-11-03T15:00:00Z' }));
   assert.equal(resolved.resolveAction, null);
   assert.equal(resolved.canSupervise, false);
   assert.equal(resolved.messageId, null);
+  assert.equal(resolved.unavailableNotice, null, 'el aviso solo aplica a las abiertas');
 });
 
 test('alerta resuelta: sin acción de resolver y con su resolución', () => {
@@ -136,4 +145,53 @@ test('lectura supervisada: avisa si el mensaje reportado no está cargado y no r
   assert.equal(none.highlightMissing, false);
   assert.ok(none.messages.every(m => !m.highlighted));
   assert.equal(toSupervisedThread(conversation, [], 5).highlightMissing, true);
+});
+
+// BACK #199: etiquetas legibles.
+test('reporte: «Reportado por» con nombre y rol en español, y alumno', () => {
+  const row = toReportRow(report({ reporterName: 'María Paz', reporterRole: 'APODERADO', studentName: 'Luis Paz' }));
+  assert.equal(row.reporterLabel, 'María Paz · Apoderado');
+  assert.equal(row.studentLabel, 'Luis Paz');
+  const roles = { ADMINISTRADOR: 'Administrador', DIRECTIVO: 'Directivo', DOCENTE: 'Docente', APODERADO: 'Apoderado', ESTUDIANTE: 'Estudiante' } as const;
+  for (const [role, label] of Object.entries(roles)) assert.equal(toReportRow(report({ reporterName: 'Ana', reporterRole: role as keyof typeof roles })).reporterLabel, `Ana · ${label}`);
+});
+
+test('reporte: sin rol solo el nombre; sin nombre «No disponible»; nunca un id', () => {
+  assert.equal(toReportRow(report({ reporterName: 'María Paz', reporterRole: null })).reporterLabel, 'María Paz');
+  for (const bare of [report(), report({ reporterName: null, reporterRole: null, studentName: null }), report({ reporterName: '   ', studentName: '' })]) {
+    const row = toReportRow(bare);
+    assert.equal(row.reporterLabel, 'No disponible');
+    assert.equal(row.studentLabel, 'No disponible');
+    assert.ok(!dump(row).includes('961'), 'el id del denunciante no aparece');
+  }
+  assert.equal(toReportRow(report({ reporterName: null, reporterRole: 'DOCENTE' })).reporterLabel, 'No disponible · Docente');
+});
+
+test('alerta: usuario con nombre y rol; alumno «No disponible» con conversación y «No aplica» sin ella', () => {
+  const named = toAlertRow(alert({ userName: 'María Paz', userRole: 'APODERADO', studentName: 'Luis Paz' }));
+  assert.equal(named.userLabel, 'María Paz · Apoderado');
+  assert.equal(named.studentLabel, 'Luis Paz');
+  const bare = toAlertRow(alert());
+  assert.equal(bare.userLabel, 'No disponible');
+  assert.equal(bare.studentLabel, 'No disponible');
+  const noConversation = toAlertRow(alert({ type: 'BLOCKED_TERM', conversationId: null, messageId: null, reportId: null, userName: 'Rosa Quispe', userRole: 'DOCENTE', studentName: null }));
+  assert.equal(noConversation.userLabel, 'Rosa Quispe · Docente');
+  assert.equal(noConversation.studentLabel, 'No aplica');
+  assert.ok(!dump(bare).includes('961'));
+});
+
+test('resolutionLabel incluye quién resolvió; sin nombre conserva el texto anterior', () => {
+  const resolved = { status: 'RESOLVED' as const, resolvedByUserId: 900, resolutionReason: 'Aclarado', resolvedAt: '2026-10-06T15:05:00Z' };
+  assert.equal(toReportRow(report({ ...resolved, resolvedByName: 'Dirección Escolar' })).resolutionLabel, 'Resuelto por Dirección Escolar el 06/10/2026 10:05. Motivo: Aclarado');
+  assert.equal(toAlertRow(alert({ ...resolved, resolvedByName: ' Dirección Escolar ' })).resolutionLabel, 'Resuelto por Dirección Escolar el 06/10/2026 10:05. Motivo: Aclarado');
+  assert.equal(toReportRow(report({ ...resolved, resolvedByName: null })).resolutionLabel, 'Resuelto el 06/10/2026 10:05. Motivo: Aclarado');
+  assert.equal(toReportRow(report({ ...resolved, resolutionReason: null, resolvedAt: null, resolvedByName: 'Dirección Escolar' })).resolutionLabel, 'Resuelto por Dirección Escolar.');
+});
+
+test('toda alerta abierta se resuelve como alerta; la resuelta no tiene acción (#199)', () => {
+  for (const type of ['MESSAGE_REPORTED', 'BLOCKED_TERM'] as const) {
+    const open = type === 'BLOCKED_TERM' ? alert({ type, messageId: null, reportId: null }) : alert({ type });
+    assert.deepEqual(toAlertRow(open).resolveAction, { kind: 'alert', targetId: 5, label: 'Resolver alerta' });
+  }
+  assert.equal(toAlertRow(alert({ status: 'RESOLVED', resolvedByUserId: 900, resolutionReason: 'x', resolvedAt: '2026-11-03T15:00:00Z' })).resolveAction, null);
 });

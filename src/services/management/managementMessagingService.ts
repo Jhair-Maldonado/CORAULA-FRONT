@@ -5,10 +5,10 @@ import { FORBIDDEN_ACTION_MESSAGE } from '@/config/permissions';
 import {
   invalidResponse, isObject, isPositiveId, isText, pagingOf, parseConversation, parseMessage, parsePage, requireId,
 } from '@/services/messagingService';
-import { ALERT_TYPES, MODERATION_STATUSES, REASON_MAX, TERM_MAX } from '@/types/messagingApi';
+import { ALERT_TYPES, MODERATION_ROLES, MODERATION_STATUSES, REASON_MAX, TERM_MAX } from '@/types/messagingApi';
 import type {
   AlertsQuery, ForbiddenTermResponse, MessageReportResponse, MessagingAlertResponse, MessagingPageQuery, ModerationQuery,
-  ModerationStatusApi, PagedMessagingResponse, SupervisedConversationResponse,
+  ModerationRoleApi, ModerationStatusApi, PagedMessagingResponse, SupervisedConversationResponse,
 } from '@/types/messagingApi';
 
 const BASE = '/v1/management/messaging';
@@ -27,6 +27,7 @@ export const MANAGEMENT_MESSAGING_STATUSES = {
   DUPLICATE_FORBIDDEN_TERM: [409],
   REPORT_ALREADY_RESOLVED: [409],
   ALERT_ALREADY_RESOLVED: [409],
+  ALERT_REPORT_NOT_AVAILABLE: [409],
   MESSAGING_INTERNAL_ERROR: [500],
 } as const satisfies Record<string, readonly number[]>;
 
@@ -42,6 +43,11 @@ export class ManagementMessagingValidationError extends Error {
 
 const isNullableId = (value: unknown): value is number | null => value === null || isPositiveId(value);
 const isNullableText = (value: unknown): value is string | null => value === null || isText(value);
+
+/** Texto opcional de BACK #199: ausente, null o no-string se normaliza a null (no invalida la respuesta). */
+const optionalText = (value: unknown): string | null => (isText(value) ? value : null);
+/** Rol opcional de BACK #199: ausente, null o desconocido se normaliza a null. */
+const optionalRole = (value: unknown): ModerationRoleApi | null => (MODERATION_ROLES.includes(value as never) ? (value as ModerationRoleApi) : null);
 
 /** Motivo de resolución o de supervisión: recortado, de 1 a 500 caracteres. */
 function cleanReason(value: unknown): string {
@@ -90,6 +96,8 @@ function parseReport(value: unknown): MessageReportResponse {
     id: value.id, messageId: value.messageId, conversationId: value.conversationId, reportedByUserId: value.reportedByUserId, reason: value.reason,
     status: value.status as ModerationStatusApi, createdAt: value.createdAt, resolvedByUserId: value.resolvedByUserId as number | null,
     resolutionReason: value.resolutionReason as string | null, resolvedAt: value.resolvedAt as string | null,
+    reporterName: optionalText(value.reporterName), reporterRole: optionalRole(value.reporterRole),
+    resolvedByName: optionalText(value.resolvedByName), studentName: optionalText(value.studentName),
   };
 }
 
@@ -106,6 +114,8 @@ function parseAlert(value: unknown): MessagingAlertResponse {
     id: value.id, type: value.type as MessagingAlertResponse['type'], conversationId: value.conversationId as number | null, messageId: value.messageId as number | null,
     reportId: value.reportId as number | null, userId: value.userId, detail: value.detail, status: value.status as ModerationStatusApi, createdAt: value.createdAt,
     resolvedByUserId: value.resolvedByUserId as number | null, resolutionReason: value.resolutionReason as string | null, resolvedAt: value.resolvedAt as string | null,
+    userName: optionalText(value.userName), userRole: optionalRole(value.userRole),
+    resolvedByName: optionalText(value.resolvedByName), studentName: optionalText(value.studentName),
   };
 }
 
@@ -195,7 +205,11 @@ export const managementMessagingService = {
     return page;
   },
 
-  /** Resuelve una alerta con un motivo (`POST .../alerts/{id}/resolve`). No resuelve el reporte vinculado. 409 ALERT_ALREADY_RESOLVED. */
+  /**
+   * Resuelve una alerta con un motivo (`POST .../alerts/{id}/resolve`). DECISION(#199): en una alerta MESSAGE_REPORTED cierra también su
+   * reporte abierto (misma transacción); BLOCKED_TERM no toca reportes. 409 ALERT_ALREADY_RESOLVED o
+   * ALERT_REPORT_NOT_AVAILABLE (alerta sin reporte o mensaje asociado: queda abierta).
+   */
   async resolveAlert(id: number, reason: string, signal?: AbortSignal): Promise<MessagingAlertResponse> {
     const safeId = cleanId(id, 'La alerta');
     const body = { reason: cleanReason(reason) };
@@ -257,8 +271,9 @@ const CODE_MESSAGES: Partial<Record<ManagementMessagingErrorCode, string>> = {
   REPORT_NOT_FOUND: 'El reporte ya no está disponible.',
   ALERT_NOT_FOUND: 'La alerta ya no está disponible.',
   CONVERSATION_NOT_FOUND: 'La conversación ya no está disponible.',
-  REPORT_ALREADY_RESOLVED: 'El reporte ya fue resuelto. Actualiza la lista.',
-  ALERT_ALREADY_RESOLVED: 'La alerta ya fue resuelta. Actualiza la lista.',
+  REPORT_ALREADY_RESOLVED: 'El reporte ya fue resuelto. La lista se está actualizando.',
+  ALERT_ALREADY_RESOLVED: 'La alerta ya fue resuelta. La lista se está actualizando.',
+  ALERT_REPORT_NOT_AVAILABLE: 'El mensaje reportado ya no está disponible, por lo que esta alerta no se puede resolver. La lista se está actualizando.',
 };
 
 /** Mensaje en español para el usuario. Nunca usa el `message` del backend; un 409 sin `code` conocido es genérico. */

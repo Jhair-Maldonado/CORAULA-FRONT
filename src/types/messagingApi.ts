@@ -4,6 +4,10 @@
  * Sin adjuntos en ningún DTO. Fechas: instante ISO-8601 UTC.
  */
 
+/** Rol de quien reporta, escribe o resuelve en la moderación (BACK #199): puede ser cualquiera de las cinco cuentas. */
+export type ModerationRoleApi = 'ADMINISTRADOR' | 'DIRECTIVO' | 'DOCENTE' | 'APODERADO' | 'ESTUDIANTE';
+export const MODERATION_ROLES: readonly ModerationRoleApi[] = ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE'];
+
 /** Rol de un participante tal como lo emite el backend. */
 export type MessagingRoleApi = 'DOCENTE' | 'APODERADO' | 'ESTUDIANTE';
 
@@ -64,7 +68,10 @@ export const ALERT_TYPES: readonly MessagingAlertTypeApi[] = ['BLOCKED_TERM', 'M
 /** Término filtrado: 1 a 100 caracteres tras recortar espacios. */
 export const TERM_MAX = 100;
 
-/** MessageReportView (FRONT #188 completa el contrato de #187). */
+/**
+ * MessageReportView (FRONT #188 completa el contrato de #187). Los cuatro campos de nombre llegan con BACK #199 y son opcionales:
+ * ausente, null o inválido se normaliza a null. El backend usa «Usuario no disponible» / «Alumno no disponible» si no hay nombre.
+ */
 export interface MessageReportResponse {
   id: number;
   messageId: number;
@@ -76,6 +83,12 @@ export interface MessageReportResponse {
   resolvedByUserId: number | null;
   resolutionReason: string | null;
   resolvedAt: string | null;
+  /** Quien reportó. */
+  reporterName?: string | null;
+  /** Null si el rol es desconocido o falta. */
+  reporterRole?: ModerationRoleApi | null;
+  resolvedByName?: string | null;
+  studentName?: string | null;
 }
 
 /** ForbiddenTermView (`/api/v1/management/messaging/terms`). */
@@ -88,7 +101,11 @@ export interface ForbiddenTermResponse {
   createdAt: string;
 }
 
-/** MessagingAlertView (`/api/v1/management/messaging/alerts`). */
+/**
+ * MessagingAlertView (`/api/v1/management/messaging/alerts`). `userName`/`userRole` son quien intentó enviar (BLOCKED_TERM) o quien
+ * reportó (MESSAGE_REPORTED). Los cuatro campos de nombre llegan con BACK #199 y son opcionales (ausente o inválido: null).
+ * `studentName` es null si la alerta no tiene conversación.
+ */
 export interface MessagingAlertResponse {
   id: number;
   type: MessagingAlertTypeApi;
@@ -102,6 +119,10 @@ export interface MessagingAlertResponse {
   resolvedByUserId: number | null;
   resolutionReason: string | null;
   resolvedAt: string | null;
+  userName?: string | null;
+  userRole?: ModerationRoleApi | null;
+  resolvedByName?: string | null;
+  studentName?: string | null;
 }
 
 /** Respuesta de `POST /api/v1/management/messaging/conversations/{id}/supervise`: conversación y una página de mensajes (más recientes primero). */

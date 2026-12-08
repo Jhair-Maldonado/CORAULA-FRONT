@@ -210,8 +210,10 @@ test('mensajes por code respetando su HTTP; nunca el message del backend; 409 si
   const msg = (status: number, code: string | undefined, action: ManagementMessagingAction) =>
     managementMessagingErrorMessage(httpError(config, status, { error: 'X', message: 'PRIVATE DETAIL', ...(code ? { code } : {}) }), action);
   assert.equal(msg(409, 'DUPLICATE_FORBIDDEN_TERM', 'addTerm'), 'Ese término ya está en la lista.');
-  assert.equal(msg(409, 'REPORT_ALREADY_RESOLVED', 'resolveReport'), 'El reporte ya fue resuelto. Actualiza la lista.');
-  assert.equal(msg(409, 'ALERT_ALREADY_RESOLVED', 'resolveAlert'), 'La alerta ya fue resuelta. Actualiza la lista.');
+  assert.equal(msg(409, 'REPORT_ALREADY_RESOLVED', 'resolveReport'), 'El reporte ya fue resuelto. La lista se está actualizando.');
+  assert.equal(msg(409, 'ALERT_ALREADY_RESOLVED', 'resolveAlert'), 'La alerta ya fue resuelta. La lista se está actualizando.');
+  assert.equal(msg(409, 'ALERT_REPORT_NOT_AVAILABLE', 'resolveAlert'), 'El mensaje reportado ya no está disponible, por lo que esta alerta no se puede resolver. La lista se está actualizando.');
+  assert.equal(msg(404, 'ALERT_REPORT_NOT_AVAILABLE', 'resolveAlert'), 'No se pudo resolver la alerta. Intenta nuevamente.', 'solo con su estado 409');
   assert.equal(msg(404, 'REPORT_NOT_FOUND', 'resolveReport'), 'El reporte ya no está disponible.');
   assert.equal(msg(404, 'ALERT_NOT_FOUND', 'resolveAlert'), 'La alerta ya no está disponible.');
   assert.equal(msg(404, 'CONVERSATION_NOT_FOUND', 'supervise'), 'La conversación ya no está disponible.');
@@ -238,7 +240,59 @@ test('managementMessagingErrorCode solo acepta un code con su estado HTTP', () =
   assert.equal(managementMessagingErrorCode(httpError(config, 409, { code: 'NOPE' })), null);
   assert.equal(managementMessagingErrorCode(new Error('x')), null);
   assert.deepEqual(Object.keys(MANAGEMENT_MESSAGING_STATUSES).sort(), [
-    'ALERT_ALREADY_RESOLVED', 'ALERT_NOT_FOUND', 'CONVERSATION_NOT_FOUND', 'DUPLICATE_FORBIDDEN_TERM', 'FORBIDDEN_TERM_NOT_FOUND', 'MESSAGING_INTERNAL_ERROR',
+    'ALERT_ALREADY_RESOLVED', 'ALERT_NOT_FOUND', 'ALERT_REPORT_NOT_AVAILABLE', 'CONVERSATION_NOT_FOUND', 'DUPLICATE_FORBIDDEN_TERM', 'FORBIDDEN_TERM_NOT_FOUND', 'MESSAGING_INTERNAL_ERROR',
     'MESSAGING_VALIDATION_ERROR', 'REPORT_ALREADY_RESOLVED', 'REPORT_NOT_FOUND', 'USER_CONTEXT_NOT_AVAILABLE',
   ]);
+});
+
+// BACK #199: nombres legibles, aditivos y de parseo tolerante.
+test('listReports y listAlerts leen los cuatro campos nuevos de nombre y rol (#199)', async () => {
+  const named = { reporterName: 'María Paz', reporterRole: 'APODERADO', resolvedByName: 'Dirección Escolar', studentName: 'Luis Paz' };
+  await withAdapter(config => reply(config, page([report(named)])), async () => {
+    const [item] = (await managementMessagingService.listReports()).content;
+    assert.deepEqual([item.reporterName, item.reporterRole, item.resolvedByName, item.studentName], ['María Paz', 'APODERADO', 'Dirección Escolar', 'Luis Paz']);
+  });
+  const alertNamed = { userName: 'María Paz', userRole: 'DIRECTIVO', resolvedByName: 'Dirección Escolar', studentName: 'Luis Paz' };
+  await withAdapter(config => reply(config, page([alert(alertNamed)])), async () => {
+    const [item] = (await managementMessagingService.listAlerts()).content;
+    assert.deepEqual([item.userName, item.userRole, item.resolvedByName, item.studentName], ['María Paz', 'DIRECTIVO', 'Dirección Escolar', 'Luis Paz']);
+  });
+});
+
+test('parseo tolerante de los campos nuevos: ausentes, null, de tipo erróneo o con rol desconocido pasan a null sin invalidar la respuesta (#199)', async () => {
+  await withAdapter(config => reply(config, page([report(), report({ id: 8, reporterName: null, reporterRole: null, resolvedByName: null, studentName: null }),
+    report({ id: 9, reporterName: 42, reporterRole: 'SUPERUSUARIO', resolvedByName: { x: 1 }, studentName: true })])), async () => {
+    for (const item of (await managementMessagingService.listReports()).content) {
+      assert.deepEqual([item.reporterName, item.reporterRole, item.resolvedByName, item.studentName], [null, null, null, null]);
+    }
+  });
+  await withAdapter(config => reply(config, page([alert(), alert({ id: 6, userName: null, userRole: null }), alert({ id: 7, userName: 5, userRole: 'ROOT', resolvedByName: [], studentName: 0 })])), async () => {
+    for (const item of (await managementMessagingService.listAlerts()).content) {
+      assert.deepEqual([item.userName, item.userRole, item.resolvedByName, item.studentName], [null, null, null, null]);
+    }
+  });
+});
+
+test('resolveAlert y resolveReport devuelven los nombres si vienen y toleran su ausencia (#199)', async () => {
+  const done = alert({ status: 'RESOLVED', resolvedByUserId: 900, resolutionReason: 'Aclarado', resolvedAt: '2026-11-03T15:00:00Z', resolvedByName: 'Dirección Escolar' });
+  await withAdapter(config => reply(config, done), async calls => {
+    const result = await managementMessagingService.resolveAlert(5, 'Aclarado');
+    assert.equal(result.resolvedByName, 'Dirección Escolar');
+    assert.equal(calls[0].url, '/v1/management/messaging/alerts/5/resolve');
+  });
+  await withAdapter(config => reply(config, resolvedReport()), async () => {
+    assert.equal((await managementMessagingService.resolveReport(7, 'Aclarado')).resolvedByName, null);
+  });
+});
+
+test('resolveAlert con 409 ALERT_REPORT_NOT_AVAILABLE da el mensaje en español y conserva el code (#199)', async () => {
+  await withAdapter(config => Promise.reject(httpError(config, 409, { error: 'Conflict', message: 'PRIVATE DETAIL', code: 'ALERT_REPORT_NOT_AVAILABLE' })), async () => {
+    await assert.rejects(managementMessagingService.resolveAlert(5, 'Motivo'), (error: unknown) => {
+      assert.equal(managementMessagingErrorCode(error), 'ALERT_REPORT_NOT_AVAILABLE');
+      const message = managementMessagingErrorMessage(error, 'resolveAlert');
+      assert.equal(message, 'El mensaje reportado ya no está disponible, por lo que esta alerta no se puede resolver. La lista se está actualizando.');
+      assert.ok(!message.includes('PRIVATE'));
+      return true;
+    });
+  });
 });

@@ -74,9 +74,13 @@ export default function LoginAdministrador() {
       }
       
       if (authContext) {
-        authContext.login(response.token, response.role, response.passwordChangeRequired);
+        const policyRequired = response.usagePolicyAcceptanceRequired === true;
+        authContext.login(response.token, response.role, response.passwordChangeRequired, {
+          required: policyRequired,
+          version: response.usagePolicyVersion,
+        });
         if (isStaffRole(response.role)) {
-          router.push(postLoginPath(response.role, response.passwordChangeRequired === true));
+          router.push(postLoginPath(response.role, response.passwordChangeRequired === true, policyRequired));
         }
       }
     } catch (error) {

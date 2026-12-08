@@ -14,6 +14,8 @@ export const isPortalUserRole = (role: BackendRole | null | undefined): role is 
   role === 'ESTUDIANTE' || role === 'APODERADO';
 
 export const CHANGE_PASSWORD_ROUTE = '/cambiar-contrasena';
+/** Pantalla obligatoria de aceptación de la política de uso del personal (FRONT #200). */
+export const USAGE_POLICY_ROUTE = '/politica-de-uso';
 
 /** Portal de inicio de cada rol autenticado. */
 export function portalPathForRole(role: BackendRole | null): string {
@@ -24,9 +26,15 @@ export function portalPathForRole(role: BackendRole | null): string {
   return '/login';
 }
 
-/** Destino tras un login correcto: el cambio obligatorio tiene prioridad sobre el portal. */
-export function postLoginPath(role: BackendRole, passwordChangeRequired: boolean): string {
-  return passwordChangeRequired ? CHANGE_PASSWORD_ROUTE : portalPathForRole(role);
+/**
+ * Destino tras un login correcto, en este orden: cambio obligatorio de contraseña, aceptación de la política de uso, portal.
+ * DECISION(#200): la contraseña va primero porque el backend responde 403 PASSWORD_CHANGE_REQUIRED al resto de la API
+ * mientras esté pendiente, y aceptar la política también es una petición autenticada.
+ */
+export function postLoginPath(role: BackendRole, passwordChangeRequired: boolean, usagePolicyRequired = false): string {
+  if (passwordChangeRequired) return CHANGE_PASSWORD_ROUTE;
+  if (usagePolicyRequired) return USAGE_POLICY_ROUTE;
+  return portalPathForRole(role);
 }
 
 /** Inicio de sesión del personal institucional. */

@@ -1,5 +1,7 @@
 // Login del modo MOCK. Estos usuarios solo existen dentro del adaptador simulado, que no se incluye fuera de MOCK.
 import type { BackendRole } from '@/types';
+import { can } from '@/config/permissions';
+import type { MockStore } from './fixtures/shared';
 import { asObject, fail, ok, type MockRoute, type MockSession } from './mockHttp';
 
 export const MOCK_USERS: Readonly<Record<string, BackendRole>> = {
@@ -44,19 +46,30 @@ export function sessionFromAuthorization(header: unknown, now = Date.now()): Moc
   }
 }
 
-const loginResponse = (email: string, role: BackendRole) => ({ token: createMockToken(email, role), tokenType: 'Bearer', role, passwordChangeRequired: false });
+/** Versión vigente de la política de uso en el mock; el backend real la informa en el login. */
+export const MOCK_USAGE_POLICY_VERSION = 'v1';
+const USAGE_POLICY_VERSION_MAX = 64;
+
+const baseLoginResponse = (email: string, role: BackendRole) => ({ token: createMockToken(email, role), tokenType: 'Bearer', role, passwordChangeRequired: false });
+
+/** Login: el personal que aún no aceptó la política en esta sesión del navegador la debe aceptar; apoderado y alumno, nunca. */
+const loginResponse = (email: string, role: BackendRole, store: MockStore) => ({
+  ...baseLoginResponse(email, role),
+  usagePolicyAcceptanceRequired: can(role, 'usagePolicy.accept') && !store.usagePolicyAcceptances.has(email),
+  usagePolicyVersion: MOCK_USAGE_POLICY_VERSION,
+});
 
 export const authRoutes: MockRoute[] = [
   {
     method: 'POST',
     pattern: '/v1/auth/login',
-    handler: ({ body }) => {
+    handler: ({ body, store }) => {
       const { email, password } = asObject(body);
       const correo = typeof email === 'string' ? email.trim().toLowerCase() : '';
       if (correo === MOCK_LOCKED_USER) return fail(423, 'Cuenta temporalmente bloqueada.', 'ACCOUNT_LOCKED');
       const role = MOCK_USERS[correo];
       if (!role || typeof password !== 'string' || password.length < MOCK_MIN_PASSWORD) return fail(401, 'Credenciales inválidas.');
-      return ok(loginResponse(correo, role));
+      return ok(loginResponse(correo, role, store));
     },
   },
   {
@@ -75,7 +88,26 @@ export const authRoutes: MockRoute[] = [
       if (typeof newPassword !== 'string' || newPassword.length < MOCK_MIN_PASSWORD) {
         return fail(400, 'La nueva contraseña no cumple la política.', 'VALIDATION_ERROR');
       }
-      return ok(loginResponse(session!.email, session!.role));
+      // Como el backend real: la respuesta del cambio no describe la política (false y versión nula).
+      return ok({ ...baseLoginResponse(session!.email, session!.role), usagePolicyAcceptanceRequired: false, usagePolicyVersion: null });
+    },
+  },
+  {
+    // Idempotente: repetir conserva el acceptedAt original. 409 con code si la versión no es la vigente.
+    method: 'POST',
+    pattern: '/v1/me/usage-policy/acceptance',
+    roles: ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE'],
+    handler: ({ body, session, store }) => {
+      const { version } = asObject(body);
+      if (typeof version !== 'string' || version.trim() === '' || version.length > USAGE_POLICY_VERSION_MAX) {
+        return fail(400, 'La versión de la política no es válida.', 'VALIDATION_ERROR');
+      }
+      if (version !== MOCK_USAGE_POLICY_VERSION) {
+        return fail(409, 'La versión indicada no es la vigente.', 'USAGE_POLICY_VERSION_MISMATCH');
+      }
+      const acceptedAt = store.usagePolicyAcceptances.get(session!.email) ?? store.now().toISOString();
+      store.usagePolicyAcceptances.set(session!.email, acceptedAt);
+      return ok({ version, acceptedAt });
     },
   },
 ];

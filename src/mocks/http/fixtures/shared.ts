@@ -115,6 +115,8 @@ export interface MockStore {
   messaging: MockMessaging;
   /** Claves de idempotencia del alta de criterios: `${usuario}|${clave}` → resultado del primer intento (curso, periodo y huella). */
   criterionKeys: Map<string, MockCriterionKey>;
+  /** Aceptaciones de la política de uso: correo del personal → `acceptedAt` ISO de la primera aceptación (FRONT #200). En memoria: cada sesión del navegador vuelve a pedirla. */
+  usagePolicyAcceptances: Map<string, string>;
 }
 
 export const LIMA_OFFSET = '-05:00';
@@ -332,6 +334,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     notifications: seedNotifications(now()),
     messaging: seedMessaging(now),
     criterionKeys: new Map(),
+    usagePolicyAcceptances: new Map(),
   };
   store.justifications = [...seedJustifications(store), ...seedAttendanceJustificationDay(store)];
   seedActivities(store);

@@ -901,3 +901,63 @@ test('roles: las incidencias de gestión responden 403 a DIRECTIVO y DOCENTE y 2
   }
   assert.equal((await api.get('/v1/management/incidents', admin)).status, 200);
 });
+
+// FRONT #200: política de uso del personal en el mock.
+test('política de uso: el login del personal la pide hasta aceptarla; apoderado y alumno nunca', async () => {
+  const api = client(fresh());
+  const login = async (email: string) => (await loginAs(api, email)) as Awaited<ReturnType<typeof loginAs>> & { usagePolicyAcceptanceRequired: boolean; usagePolicyVersion: string };
+  for (const email of ['admin@demo.local', 'secretaria@demo.local', 'docente@demo.local']) {
+    const data = await login(email);
+    assert.equal(data.usagePolicyAcceptanceRequired, true, email);
+    assert.equal(data.usagePolicyVersion, 'v1');
+  }
+  for (const email of ['padre@demo.local', 'alumno@demo.local']) {
+    const data = await login(email);
+    assert.equal(data.usagePolicyAcceptanceRequired, false, email);
+    assert.equal(data.usagePolicyVersion, 'v1');
+  }
+});
+
+test('política de uso: POST idempotente que conserva acceptedAt, 400, 409 con code y 403 para AP y ES', async () => {
+  const api = client(fresh());
+  const auth = async (email: string) => ({ headers: { Authorization: `Bearer ${(await loginAs(api, email)).token}` } });
+  const docente = await auth('docente@demo.local');
+  const first = await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, docente);
+  assert.equal(first.status, 200);
+  assert.equal(first.data.version, 'v1');
+  assert.ok(!Number.isNaN(Date.parse(first.data.acceptedAt)));
+  await new Promise(resolve => setTimeout(resolve, 5));
+  const again = await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, docente);
+  assert.equal(again.data.acceptedAt, first.data.acceptedAt);
+  assert.equal((await loginAs(api, 'docente@demo.local') as { usagePolicyAcceptanceRequired?: boolean }).usagePolicyAcceptanceRequired, false);
+  for (const body of [{ version: '' }, { version: '   ' }, { version: 'x'.repeat(65) }, {}, { version: 1 }]) {
+    assert.equal(await status(api.post('/v1/me/usage-policy/acceptance', body, docente)), 400, JSON.stringify(body));
+  }
+  try {
+    await api.post('/v1/me/usage-policy/acceptance', { version: 'v2' }, docente);
+    assert.fail('debía responder 409');
+  } catch (error) {
+    assert.ok(isAxiosError(error));
+    assert.equal(error.response?.status, 409);
+    assert.equal((error.response?.data as { code?: string }).code, 'USAGE_POLICY_VERSION_MISMATCH');
+  }
+  for (const email of ['padre@demo.local', 'alumno@demo.local']) {
+    try {
+      await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, await auth(email));
+      assert.fail('debía responder 403');
+    } catch (error) {
+      assert.ok(isAxiosError(error));
+      assert.equal(error.response?.status, 403);
+      assert.equal((error.response?.data as { code?: string }).code, undefined);
+    }
+  }
+  assert.equal(await status(api.post('/v1/me/usage-policy/acceptance', { version: 'v1' })), 401);
+});
+
+test('política de uso: el cambio de contraseña responde la política en false y sin versión', async () => {
+  const api = client(fresh());
+  const { token } = await loginAs(api, 'docente@demo.local');
+  const { data } = await api.post('/v1/auth/change-password', { currentPassword: 'x', newPassword: 'synthetic-new-password-2026' }, { headers: { Authorization: `Bearer ${token}` } });
+  assert.equal(data.usagePolicyAcceptanceRequired, false);
+  assert.equal(data.usagePolicyVersion, null);
+});

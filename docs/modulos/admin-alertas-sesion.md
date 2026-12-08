@@ -52,10 +52,10 @@ Todo en `src/mocks/http`: `POST /v1/auth/logout` (204, cinco roles) en `mockAuth
 - DECISION(#186): el refactor R2 (hook y adapter) de «Eventos» se aplaza a un issue de seguimiento; solo la parte nueva (alertas) cumple R2 completo.
 - DECISION(#186): el backend no expone nombres en `SecurityAlertResponse`; se sigue el patrón de Auditoría («Usuario #id»).
 - SECURITY: `logout()` copia el token y limpia token y rol en el clic, antes de cualquier espera; la revocación usa la copia en una cabecera Authorization explícita (con `fetch` y `keepalive` en modo real) y `AuthContext.loggingOut` evita segundas navegaciones y deshabilita los botones de cerrar sesión.
-- La política de uso queda fuera de este PR porque el backend no la soporta.
+- La política de uso quedó fuera de este PR; la implementa FRONT #200 (ver `politica-uso.md`).
 
 ## Pendientes
 - [ ] Verificar en staging que el `POST /v1/auth/logout` con `keepalive` llega y devuelve 204: con un preflight CORS algunos navegadores pueden no enviarlo; entonces solo queda el cierre local y el JWT vive hasta `exp`.
-- [ ] Crear el issue de backend y el de frontend de la política de uso (sin número aún).
+- [x] Issue de backend y de frontend de la política de uso: el backend ya la soporta y el frontend la implementa en FRONT #200.
 - [ ] Issue de seguimiento (lo creará el usuario, sin número aún) para el refactor R2 de la pestaña «Eventos» de Auditoría: hoy llama a `auditService` desde la vista, según `DECISION(#186)` en `vistaAuditoria.tsx`.
 - [ ] Issue de backend (sin número aún) para exponer el nombre de la persona en `SecurityAlertResponse`; mientras tanto se muestra «Usuario #id» (`DECISION(#186)` en `securityAlertsAdapter.ts`).

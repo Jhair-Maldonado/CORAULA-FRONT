@@ -182,3 +182,15 @@ test('moderación de mensajería (FRONT #188): las cuatro acciones son solo de A
     for (const role of ['DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE']) assert.equal(can(role, action), false, `${role} ${action}`);
   }
 });
+
+// FRONT #200: la prueba automática de rutas simuladas solo mira /v1/management/; la política vive bajo /v1/me/.
+test('usagePolicy.accept: solo el personal, y la ruta simulada coincide con la matriz del backend', () => {
+  assert.deepEqual([...ACTION_ROLES['usagePolicy.accept']].sort(), ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE']);
+  for (const role of ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE']) assert.equal(can(role, 'usagePolicy.accept'), true, role);
+  for (const role of ['APODERADO', 'ESTUDIANTE', null, undefined, 'SUPERADMIN']) assert.equal(can(role, 'usagePolicy.accept'), false, String(role));
+  const entrada = find('POST', '/api/v1/me/usage-policy/acceptance');
+  assert.ok(entrada, 'la matriz del backend debe incluir el endpoint');
+  const ruta = MOCK_ROUTES.find(r => r.method === 'POST' && r.pattern === '/v1/me/usage-policy/acceptance');
+  assert.ok(ruta, 'falta la ruta simulada');
+  assert.deepEqual(sorted(ruta.roles ?? []), sorted(entrada.roles));
+});

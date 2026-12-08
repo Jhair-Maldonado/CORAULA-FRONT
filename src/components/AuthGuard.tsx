@@ -5,7 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { AuthContext } from '@/contexts/AuthContext';
 import { BackendRole } from '@/types';
 import { GlobalLoader } from '@/components/GlobalLoader';
-import { CHANGE_PASSWORD_ROUTE, loginPathForPathname, portalPathForRole } from '@/utils/authRoutes';
+import { CHANGE_PASSWORD_ROUTE, USAGE_POLICY_ROUTE, loginPathForPathname, portalPathForRole } from '@/utils/authRoutes';
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -57,6 +57,12 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
       return;
     }
 
+    // Después de la contraseña, la aceptación obligatoria de la política de uso (FRONT #200).
+    if (authContext.usagePolicyPending) {
+      router.replace(USAGE_POLICY_ROUTE);
+      return;
+    }
+
     if (authContext.status === 'authenticated') {
       const userRole = authContext.role;
       if (!userRole || !allowedRoles.includes(userRole)) {
@@ -81,6 +87,7 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
     !authContext.role ||
     !authContext.isSessionPhysicallyValid() ||
     authContext.passwordChangeRequired ||
+    authContext.usagePolicyPending ||
     !allowedRoles.includes(authContext.role)
   ) {
     return null;

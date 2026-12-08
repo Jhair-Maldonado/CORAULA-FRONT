@@ -78,6 +78,8 @@ export const ACTION_ROLES = {
   'messagingTerm.manage': [A],
   /** Lectura supervisada de una conversación, con motivo y auditoría por página. */
   'conversation.supervise': [A],
+  /** Aceptar la política de uso (FRONT #200, RFC-027): solo el personal institucional; apoderado y alumno nunca la ven. */
+  'usagePolicy.accept': [A, D, DO],
 } as const satisfies Record<string, readonly BackendRole[]>;
 
 /** Nombre de una acción del catálogo. */
@@ -171,6 +173,7 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
     { metodo: 'DELETE', ruta: '/api/v1/management/messaging/terms/{id}' },
   ],
   'conversation.supervise': [{ metodo: 'POST', ruta: '/api/v1/management/messaging/conversations/{id}/supervise' }],
+  'usagePolicy.accept': [{ metodo: 'POST', ruta: '/api/v1/me/usage-policy/acceptance' }],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */

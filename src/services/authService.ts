@@ -6,10 +6,21 @@ export interface LoginResponse {
   tokenType: string;
   role: BackendRole;
   passwordChangeRequired: boolean;
+  /**
+   * RFC-027: true solo para el personal (ADMINISTRADOR, DIRECTIVO, DOCENTE) que aún no aceptó la versión vigente de la política de uso.
+   * El JWT no lleva este dato. Opcional en el tipo para tolerar respuestas y dobles de prueba anteriores al contrato.
+   */
+  usagePolicyAcceptanceRequired?: boolean;
+  /** Versión vigente de la política (hoy «v1»); es la que se envía al aceptar. */
+  usagePolicyVersion?: string | null;
 }
 
-/** Respuesta de POST /v1/auth/change-password: mismos campos del login, con un token nuevo. */
-export type ChangePasswordResponse = LoginResponse;
+/**
+ * Respuesta de POST /v1/auth/change-password: mismos campos del login, con un token nuevo.
+ * El backend devuelve ahí `usagePolicyAcceptanceRequired=false` y la versión nula: no describen el estado real de la política,
+ * por eso el tipo los omite y quien cambia la contraseña conserva el estado que ya tenía del login.
+ */
+export type ChangePasswordResponse = Omit<LoginResponse, 'usagePolicyAcceptanceRequired' | 'usagePolicyVersion'>;
 
 export interface ChangePasswordRequest {
   currentPassword: string;

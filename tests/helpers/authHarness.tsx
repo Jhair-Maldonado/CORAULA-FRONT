@@ -49,6 +49,8 @@ export interface AuthRun {
 export interface AuthHarnessOptions {
   /** Sesión previa: token y rol en localStorage. */
   stored?: { token: string; role: BackendRole };
+  /** Otras claves de localStorage presentes antes de montar (por ejemplo `usagePolicyPending`). */
+  extraStorage?: Record<string, string>;
   pathname?: string;
   page?: React.ReactNode;
   adapter?: (config: InternalAxiosRequestConfig) => Promise<AxiosResponse>;
@@ -58,7 +60,7 @@ export interface AuthHarnessOptions {
 export async function withAuth(options: AuthHarnessOptions, run: (run: AuthRun) => Promise<void>): Promise<void> {
   const names = ['window', 'localStorage', 'sessionStorage', 'self'];
   const saved = names.map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
-  const storage = fakeStorage(options.stored ? { token: options.stored.token, role: options.stored.role } : {});
+  const storage = fakeStorage({ ...(options.stored ? { token: options.stored.token, role: options.stored.role } : {}), ...options.extraStorage });
   const sessionStore = fakeStorage();
   const replaced: string[] = [];
   Object.defineProperty(globalThis, 'window', {

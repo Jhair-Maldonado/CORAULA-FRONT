@@ -134,7 +134,8 @@ export default function CambioContrasena() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      router.replace(postLoginPath(response.role, stillRequired));
+      // El cambio de contraseña conserva el pendiente de la política que dejó el login (su respuesta no lo describe).
+      router.replace(postLoginPath(response.role, stillRequired, authContext.usagePolicyPending != null));
     } catch (error) {
       setErrorMsg(passwordChangeErrorMessage(error));
     } finally {

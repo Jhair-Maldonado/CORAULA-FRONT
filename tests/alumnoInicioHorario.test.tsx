@@ -287,10 +287,10 @@ const studentSession = {
 } as unknown as React.ContextType<typeof AuthContext>;
 const notices = (r: ReactTestRenderer) => r.root.findAll(n => n.props.role === 'status' && typeof n.type === 'string' && text(n).startsWith('Módulo en construcción'));
 
-test('aviso «Módulo en construcción»: ausente en /alumno, horario, asistencia, calificaciones y mensajes; presente solo en materiales', async () => {
+test('aviso «Módulo en construcción»: ausente en /alumno, horario, asistencia, calificaciones y mensajes; ausente también en materiales; presente en una ruta sin registrar', async () => {
   const expected: Array<[string, number]> = [
-    ['/alumno', 0], ['/alumno/', 0], ['/alumno/horario', 0], ['/alumno/horario/', 0], ['/alumno/horario-x', 1],
-    ['/alumno/calificaciones', 0], ['/alumno/calificaciones/', 0], ['/alumno/asistencia', 0], ['/alumno/materiales', 1], ['/alumno/mensajes', 0], ['/alumno/mensajes/', 0],
+    ['/alumno', 0], ['/alumno/', 0], ['/alumno/horario', 0], ['/alumno/horario/', 0], ['/alumno/horario-x', 1], ['/alumno/horario/x', 1],
+    ['/alumno/calificaciones', 0], ['/alumno/calificaciones/', 0], ['/alumno/asistencia', 0], ['/alumno/materiales', 0], ['/alumno/materiales/301', 0], ['/alumno/materiales-x', 1], ['/alumno/mensajes', 0], ['/alumno/mensajes/', 0],
   ];
   for (const [pathname, count] of expected) {
     await withBackend(() => null, async () => {

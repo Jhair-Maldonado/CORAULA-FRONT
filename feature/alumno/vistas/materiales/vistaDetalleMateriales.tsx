@@ -1,114 +1,79 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { getMaterialesAlumno } from '@/lib/api';
-import { MaterialesAlumnoData, MaterialEstudioAlumno } from '@/types/alumno';
 import { AlumnoHeader } from '@/components/alumno/AlumnoHeader';
+import { StudentProfileGate } from '@/components/alumno/StudentProfileGate';
 import { TableSkeleton } from '@/components/ui/LoadingSkeleton';
 import { ErrorState } from '@/components/ui/ErrorState';
 import { EmptyState } from '@/components/ui/EmptyState';
-import { AvisoModuloSimulado } from '@/components/ui/AvisoModuloSimulado';
-import { Download, FileText, ArrowLeft, Loader2, CheckCircle2, AlertCircle } from 'lucide-react';
+import { Download, FileText, ArrowLeft, Loader2, AlertCircle, Search } from 'lucide-react';
 import {
-  descargarArchivoMaterial,
-  getAlumnoCursosAsignados,
-  resolverCursoAlumno,
-  CursoAsignadoAlumno
-} from '@/services/materialesService';
+  MATERIAL_FORMAT_FILTERS, NO_MATERIAL_FILTER, filterMaterials, groupByMonth, isFiltering,
+  type MaterialFilter, type MaterialFormatFilter, type MaterialRow,
+} from '@/adapters/studentMaterialsAdapter';
+import { useStudentCourseMaterials, useStudentMaterialDownload } from '@/hooks/useStudentMaterials';
 
 interface VistaDetalleMaterialesProps {
-  slug: string;
+  /** Id del curso de la sección tomado de la ruta; null si no es un entero positivo. */
+  sectionCourseId: number | null;
 }
 
-export default function VistaDetalleMateriales({ slug }: VistaDetalleMaterialesProps) {
-  const router = useRouter();
-  const [data, setData] = useState<MaterialesAlumnoData | null>(null);
-  const [courses, setCourses] = useState<CursoAsignadoAlumno[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [downloadingId, setDownloadingId] = useState<string | null>(null);
-  const [downloadNotice, setDownloadNotice] = useState<{ id: string; success: boolean; message: string } | null>(null);
+const BACK_LINK = 'p-1 -ml-1 text-muted hover:text-ink hover:bg-canvas rounded-md transition-colors';
 
-  const fetchData = async () => {
-    try {
-      setLoading(true);
-      setError(null);
-      const [resMats, resCourses] = await Promise.all([
-        getMaterialesAlumno('Todos los cursos', 'Todos los archivos'),
-        getAlumnoCursosAsignados()
-      ]);
-      setData(resMats);
-      setCourses(resCourses);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al cargar los materiales de estudio';
-      setError(msg);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchData();
-  }, [slug]);
-
-  const handleDownload = async (material: MaterialEstudioAlumno) => {
-    try {
-      setDownloadingId(material.id);
-      setDownloadNotice(null);
-      await descargarArchivoMaterial(material);
-      setDownloadNotice({
-        id: material.id,
-        success: true,
-        message: `Descarga completada: ${material.titulo} (${material.formato})`
-      });
-      setTimeout(() => setDownloadNotice(null), 5000);
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Error al procesar la descarga';
-      setDownloadNotice({
-        id: material.id,
-        success: false,
-        message: msg
-      });
-    } finally {
-      setDownloadingId(null);
-    }
-  };
-
-  if (loading && !data) {
-    return (
-      <div className="space-y-6">
-        <TableSkeleton rows={5} />
+function MaterialItem({ row, busyKey, onDownload }: { row: MaterialRow; busyKey: number | null; onDownload: (key: number) => void }) {
+  const isDownloading = busyKey === row.key;
+  return (
+    <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl border border-line hover:border-muted/40 hover:shadow-sm transition-all bg-white">
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="w-9 h-9 rounded-lg bg-accent-soft flex items-center justify-center text-accent shrink-0">
+          <FileText className="w-4.5 h-4.5" aria-hidden="true" />
+        </div>
+        <div className="flex flex-col min-w-0">
+          <span className="text-[13px] font-bold text-ink break-words">{row.title}</span>
+          {row.description && <span className="text-[11px] text-muted mt-0.5 whitespace-pre-line break-words">{row.description}</span>}
+          <div className="flex flex-wrap items-center gap-2 mt-0.5 text-[10px] text-muted font-medium">
+            {row.publishedIso ? <time dateTime={row.publishedIso}>{row.publishedLabel}</time> : <span>{row.publishedLabel}</span>}
+            <span className="w-1 h-1 rounded-full bg-line" />
+            <span>{row.formatLabel} · {row.sizeLabel}</span>
+            <span className="w-1 h-1 rounded-full bg-line" />
+            <span>{row.author}</span>
+          </div>
+          <span className="text-[10px] text-muted mt-0.5 break-all">{row.fileName}</span>
+        </div>
       </div>
-    );
+      <button
+        type="button"
+        onClick={() => onDownload(row.key)}
+        disabled={busyKey !== null}
+        aria-busy={isDownloading}
+        className="flex items-center justify-center w-8 h-8 rounded-full bg-canvas text-ink hover:bg-ink hover:text-white transition-colors border border-line disabled:opacity-60 cursor-pointer shrink-0"
+        title={`Descargar archivo: ${row.title}`}
+        aria-label={`Descargar archivo ${row.title}`}
+      >
+        {isDownloading ? <Loader2 className="w-4 h-4 animate-spin text-accent" aria-hidden="true" /> : <Download className="w-4 h-4" aria-hidden="true" />}
+      </button>
+    </div>
+  );
+}
+
+function DetailContent({ sectionCourseId }: VistaDetalleMaterialesProps) {
+  const router = useRouter();
+  const { state, reload, reloadMaterials } = useStudentCourseMaterials(sectionCourseId);
+  const { busyKey, message, download } = useStudentMaterialDownload(sectionCourseId, reloadMaterials);
+  const [filter, setFilter] = useState<MaterialFilter>(NO_MATERIAL_FILTER);
+
+  if (state.status === 'loading') {
+    return <div className="space-y-6"><TableSkeleton rows={5} /></div>;
+  }
+  if (state.status === 'error') {
+    return <ErrorState title="No pudimos cargar tus materiales" message={state.message} onRetry={reload} />;
   }
 
-  if (error && !data) {
-    return (
-      <ErrorState
-        title="No pudimos cargar tus materiales"
-        message={error}
-        onRetry={fetchData}
-      />
-    );
-  }
-
-  // Resolver el curso asignado al alumno a partir del parámetro de ruta
-  const resolved = resolverCursoAlumno(courses, data?.materiales || [], slug);
-  const selectedCurso = resolved?.cursoNombre || null;
-  const docenteAsignado = resolved?.docente || '';
-  const courseMaterials = resolved?.materiales || [];
-
-  // Agrupar los materiales por semana cronológica
-  const materialsByWeek: Record<string, MaterialEstudioAlumno[]> = {};
-  courseMaterials.forEach(m => {
-    const week = m.semana || 'Material General';
-    if (!materialsByWeek[week]) materialsByWeek[week] = [];
-    materialsByWeek[week].push(m);
-  });
-
-  const sortedWeeks = Object.keys(materialsByWeek).sort();
+  const ready = state.status === 'ready' ? state : null;
+  const visible = ready ? filterMaterials(ready.rows, filter) : [];
+  const groups = groupByMonth(visible);
 
   return (
     <div className="flex flex-col gap-6">
@@ -116,106 +81,102 @@ export default function VistaDetalleMateriales({ slug }: VistaDetalleMaterialesP
         eyebrow="Materiales y Guías de Estudio"
         title={
           <div className="flex items-center gap-2">
-            <Link
-              href="/alumno/materiales"
-              className="p-1 -ml-1 text-[#6B7280] hover:text-[#111827] hover:bg-slate-100 rounded-md transition-colors"
-              title="Volver a los cursos"
-            >
-              <ArrowLeft className="w-5 h-5" />
+            <Link href="/alumno/materiales" className={BACK_LINK} title="Volver a los cursos" aria-label="Volver a los cursos">
+              <ArrowLeft className="w-5 h-5" aria-hidden="true" />
             </Link>
-            <span>{selectedCurso || 'Curso no encontrado'}</span>
+            <span>{ready ? ready.course.name : 'Curso no encontrado'}</span>
           </div>
         }
         subtitle={
-          selectedCurso
-            ? `${docenteAsignado ? `${docenteAsignado} · ` : ''}Materiales pedagógicos organizados por semana lectiva`
-            : 'Materiales organizados cronológicamente por semanas'
+          ready
+            ? `${ready.course.teacherLabel} · Materiales pedagógicos organizados por mes de publicación`
+            : 'Materiales organizados por mes de publicación'
         }
       />
 
-      <AvisoModuloSimulado activo={true} className="mb-0" detalle="los materiales de estudio son de demostración y no pueden descargarse." />
-
-      <div className="bg-white rounded-xl border border-[#E5E7EB] p-5 sm:p-6 shadow-xs flex flex-col gap-6">
-        {downloadNotice && (
-          <div
-            role="status"
-            className={`flex items-center gap-2.5 p-3 rounded-lg text-xs font-semibold border ${
-              downloadNotice.success
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
-                : 'bg-rose-50 border-rose-200 text-rose-800'
-            }`}
-          >
-            {downloadNotice.success ? (
-              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-            ) : (
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0" />
-            )}
-            <span>{downloadNotice.message}</span>
+      <div className="bg-white rounded-xl border border-line p-5 sm:p-6 shadow-xs flex flex-col gap-6">
+        {message && (
+          <div role="alert" className="flex items-center gap-2.5 p-3 rounded-lg text-xs font-semibold border bg-accent-soft border-accent/30 text-accent">
+            <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+            <span>{message}</span>
           </div>
         )}
 
-        {!selectedCurso ? (
+        {!ready ? (
           <EmptyState
             title="Curso no encontrado"
             description="No se encontró ningún curso asignado con ese identificador en tu matrícula."
             actionText="Volver a mis cursos"
             onAction={() => { router.push('/alumno/materiales'); }}
           />
-        ) : courseMaterials.length === 0 ? (
+        ) : ready.rows.length === 0 ? (
           <EmptyState
             title="No hay materiales disponibles"
-            description={`El docente aún no ha publicado materiales ni archivos para ${selectedCurso}.`}
+            description={`El docente aún no ha publicado materiales ni archivos para ${ready.course.name}.`}
           />
         ) : (
-          <div className="flex flex-col gap-6">
-            {sortedWeeks.map(week => (
-              <div key={week} className="flex flex-col gap-3">
-                <h4 className="text-[12px] font-bold text-[#111827] bg-slate-50 px-3 py-1.5 rounded-lg border border-[#E5E7EB] uppercase tracking-wider inline-flex w-max">
-                  {week}
-                </h4>
-                <div className="flex flex-col gap-3">
-                  {materialsByWeek[week].map(m => {
-                    const isDownloading = downloadingId === m.id;
-                    return (
-                      <div key={m.id} className="flex items-center justify-between p-3.5 rounded-xl border border-[#E5E7EB] hover:border-gray-300 hover:shadow-sm transition-all bg-white">
-                        <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-lg bg-[#FFE4E6] flex items-center justify-center text-[#BE123C] shrink-0">
-                            <FileText className="w-4.5 h-4.5" />
-                          </div>
-                          <div className="flex flex-col">
-                            <span className="text-[13px] font-bold text-[#111827]">
-                              {m.titulo}
-                            </span>
-                            <div className="flex items-center gap-2 mt-0.5 text-[10px] text-[#6B7280] font-medium">
-                              <span>{m.fecha}</span>
-                              <span className="w-1 h-1 rounded-full bg-slate-300" />
-                              <span className="uppercase">{m.formato} · {m.tamanio}</span>
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => { void handleDownload(m); }}
-                          disabled={isDownloading}
-                          className="flex items-center justify-center w-8 h-8 rounded-full bg-slate-50 text-[#111827] hover:bg-[#111827] hover:text-white transition-colors border border-[#E5E7EB] disabled:opacity-60 cursor-pointer"
-                          title={`Descargar archivo: ${m.titulo}`}
-                          aria-label={`Descargar archivo ${m.titulo}`}
-                        >
-                          {isDownloading ? (
-                            <Loader2 className="w-4 h-4 animate-spin text-[#BE123C]" />
-                          ) : (
-                            <Download className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
-                    );
-                  })}
-                </div>
+          <>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <label className="relative flex-1">
+                <span className="sr-only">Buscar por título</span>
+                <Search className="w-4 h-4 text-muted absolute left-3 top-1/2 -translate-y-1/2" aria-hidden="true" />
+                <input
+                  type="search"
+                  value={filter.query}
+                  onChange={e => setFilter(f => ({ ...f, query: e.target.value }))}
+                  placeholder="Buscar por título"
+                  className="w-full pl-9 pr-3 py-2 text-xs rounded-lg border border-line bg-white text-ink placeholder:text-muted focus-visible:outline-2 focus-visible:outline-accent"
+                />
+              </label>
+              <label className="flex items-center gap-2 text-xs font-semibold text-muted">
+                <span>Formato</span>
+                <select
+                  value={filter.format}
+                  onChange={e => setFilter(f => ({ ...f, format: e.target.value as MaterialFormatFilter }))}
+                  className="py-2 px-2.5 text-xs rounded-lg border border-line bg-white text-ink focus-visible:outline-2 focus-visible:outline-accent"
+                >
+                  {MATERIAL_FORMAT_FILTERS.map(option => <option key={option} value={option}>{option}</option>)}
+                </select>
+              </label>
+            </div>
+
+            {groups.length === 0 ? (
+              <EmptyState
+                title="Sin resultados"
+                description="Ningún material coincide con los filtros elegidos."
+                actionText="Limpiar filtros"
+                onAction={() => setFilter(NO_MATERIAL_FILTER)}
+              />
+            ) : (
+              <div className="flex flex-col gap-6">
+                {groups.map(group => (
+                  <div key={group.monthKey} className="flex flex-col gap-3">
+                    <h3 className="text-[12px] font-bold text-ink bg-canvas px-3 py-1.5 rounded-lg border border-line uppercase tracking-wider inline-flex w-max">
+                      {group.monthLabel}
+                    </h3>
+                    <div className="flex flex-col gap-3">
+                      {group.rows.map(row => <MaterialItem key={row.key} row={row} busyKey={busyKey} onDownload={download} />)}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            )}
+            {isFiltering(filter) && groups.length > 0 && (
+              <button type="button" onClick={() => setFilter(NO_MATERIAL_FILTER)} className="self-start text-xs font-semibold text-accent hover:underline cursor-pointer">
+                Limpiar filtros
+              </button>
+            )}
+          </>
         )}
       </div>
     </div>
+  );
+}
+
+export default function VistaDetalleMateriales({ sectionCourseId }: VistaDetalleMaterialesProps) {
+  return (
+    <StudentProfileGate loading={<div className="space-y-6"><TableSkeleton rows={5} /></div>}>
+      <DetailContent sectionCourseId={sectionCourseId} />
+    </StudentProfileGate>
   );
 }

@@ -96,3 +96,53 @@ test('report.pdf: 409 REPORT_NOT_PUBLISHED, 404 REPORT_NOT_FOUND y 400 con id in
   assert.equal(code(missing.data), 'REPORT_NOT_FOUND');
   assert.equal((await http.get('/v1/student/bimesters/abc/report.pdf')).status, 400);
 });
+
+// FRONT #52: materiales del alumno (BACK #183). El alumno 57 está en la sección 10: cursos 301, 302 y 303.
+test('materials: solo PUBLICADO del curso propio; 303 vacío; curso ajeno o id inválido → 404 MATERIAL_CONTEXT_UNAVAILABLE', async () => {
+  const http = await client('alumno@demo.local');
+  const own = await http.get('/v1/student/section-courses/301/materials');
+  assert.equal(own.status, 200);
+  const list = own.data as Array<{ id: number; title: string; status: string; sectionCourseId: number }>;
+  assert.deepEqual(list.map(m => m.title).sort(), ['Guía de fracciones', 'Presentación de geometría']);
+  assert.ok(list.every(m => m.status === 'PUBLICADO' && m.sectionCourseId === 301));
+  assert.equal(((await http.get('/v1/student/section-courses/302/materials')).data as unknown[]).length, 1);
+  assert.deepEqual((await http.get('/v1/student/section-courses/303/materials')).data, []);
+  for (const url of ['/v1/student/section-courses/304/materials', '/v1/student/section-courses/999999/materials', '/v1/student/section-courses/abc/materials']) {
+    const res = await http.get(url);
+    assert.equal(res.status, 404, url);
+    assert.equal(code(res.data), 'MATERIAL_CONTEXT_UNAVAILABLE');
+  }
+});
+
+test('materials download-url: 200 con url y 300 s; retirado, de otro curso o ajeno → 404 MATERIAL_CONTEXT_UNAVAILABLE', async () => {
+  const http = await client('alumno@demo.local');
+  const [published] = (await http.get('/v1/student/section-courses/301/materials')).data as Array<{ id: number }>;
+  const ok = await http.post(`/v1/student/section-courses/301/materials/${published.id}/download-url`);
+  assert.equal(ok.status, 200);
+  assert.equal((ok.data as { expiresInSeconds: number }).expiresInSeconds, 300);
+  assert.match((ok.data as { url: string }).url, /^https?:\/\//);
+  // El retirado («Práctica anterior») existe en el store pero el alumno nunca lo ve ni lo descarga.
+  const store = createMockStore(() => NOW);
+  const withdrawn = store.materials.find(m => m.status === 'RETIRADO');
+  assert.ok(withdrawn);
+  for (const url of [
+    `/v1/student/section-courses/${withdrawn.sectionCourseId}/materials/${withdrawn.id}/download-url`,
+    `/v1/student/section-courses/302/materials/${published.id}/download-url`,
+    `/v1/student/section-courses/304/materials/${published.id}/download-url`,
+    '/v1/student/section-courses/301/materials/999999/download-url',
+  ]) {
+    const res = await http.post(url);
+    assert.equal(res.status, 404, url);
+    assert.equal(code(res.data), 'MATERIAL_CONTEXT_UNAVAILABLE');
+  }
+});
+
+test('materials: DOCENTE y APODERADO reciben 403 sin code', async () => {
+  for (const email of ['docente@demo.local', 'padre@demo.local']) {
+    const http = await client(email);
+    const list = await http.get('/v1/student/section-courses/301/materials');
+    assert.equal(list.status, 403, email);
+    assert.equal(code(list.data), undefined);
+    assert.equal((await http.post('/v1/student/section-courses/301/materials/1/download-url')).status, 403, email);
+  }
+});

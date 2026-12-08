@@ -33,30 +33,21 @@ async function recordHttpClient() {
   httpClient.defaults.adapter = async config => { requests.push(`axios ${config.url}`); throw new Error('sin red en pruebas'); };
 }
 
-test('NEXT_PUBLIC_USE_MOCKS=false: getMaterialesAlumno devuelve datos de demostración sin peticiones', async () => {
-  const { isMockDataEnabled } = await import('../src/lib/mockMode');
-  assert.equal(isMockDataEnabled(), false);
-  const api = await import('../src/lib/api');
-  requests.length = 0;
-  assert.ok((await api.getMaterialesAlumno('Todos los cursos', 'Todos los archivos')).materiales.length > 0);
-  assert.deepEqual(requests, []);
-});
-
 const studentSession = {
   token: 'synthetic-token', role: 'ESTUDIANTE', status: 'authenticated', sessionValid: true, passwordChangeRequired: false,
   login() {}, logout() {}, validateSession() {}, isSessionPhysicallyValid: () => true,
 } as unknown as React.ContextType<typeof AuthContext>;
 
-test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice on the views still on demo data (not on /alumno, /alumno/horario, /alumno/asistencia, /alumno/calificaciones or /alumno/mensajes)', async () => {
+test('NEXT_PUBLIC_USE_MOCKS=false: the student portal layout shows the notice only on unregistered routes (materials, #52, is real and has none)', async () => {
   await recordHttpClient();
   const { default: AlumnoLayout } = await import('../src/app/alumno/layout');
   requests.length = 0;
   // AuthGuard listens to pageshow on window.
   const hadWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { localStorage: globalThis.localStorage, location: { href: 'http://localhost:3000/alumno/materiales' } }) });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: Object.assign(new EventTarget(), { localStorage: globalThis.localStorage, location: { href: 'http://localhost:3000/alumno/otra-ruta' } }) });
   let r!: ReactTestRenderer;
   await act(async () => {
-    r = create(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/alumno/materiales">
+    r = create(<AppRouterContext.Provider value={router}><PathnameContext.Provider value="/alumno/otra-ruta">
       <AuthContext.Provider value={studentSession}><AlumnoLayout><p>Contenido</p></AlumnoLayout></AuthContext.Provider>
     </PathnameContext.Provider></AppRouterContext.Provider>);
   });

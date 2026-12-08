@@ -1,13 +1,5 @@
 // src/lib/api.ts
 import {
-  MaterialesAlumnoData
-} from '@/types/alumno';
-
-import {
-  MOCK_MATERIALES_ALUMNO,
-} from './mocks/mockAlumno';
-
-import {
   CursoDocente,
   BloqueHorarioDocente,
   CursoDetalleDocente,
@@ -31,17 +23,12 @@ import { isMockDataEnabled } from './mockMode';
 
 // Determina si se usan mocks o backend real según variable de entorno
 const USE_MOCKS = isMockDataEnabled();
-// Módulos sin endpoints en el backend (#121): sirven datos de demostración aunque NEXT_PUBLIC_USE_MOCKS sea "false",
-// y sus vistas muestran siempre el aviso de módulo en construcción. Al conectar uno, agrégalo a este conjunto.
-type ModuloSinBackend = 'alumno';
-const MODULOS_CON_BACKEND: ReadonlySet<ModuloSinBackend> = new Set<ModuloSinBackend>();
-const simulated = (modulo: ModuloSinBackend) => USE_MOCKS || !MODULOS_CON_BACKEND.has(modulo);
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000/api/v1';
 
 // Retardo simulado para validar estados de carga (Loading skeleton / spinners)
 const mockDelay = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// TODO(#176): getAuthToken, fetchWithAuth y coraula_token siguen en uso (alumno: materiales y mensajes; docente: chat; las funciones del apoderado ya se retiraron en #214); se retira junto con src/lib/api.ts.
+// TODO(#176): getAuthToken, fetchWithAuth y coraula_token siguen en uso (docente: chat; las funciones del alumno (#52) y del apoderado (#214) ya se retiraron); se retira junto con src/lib/api.ts.
 /**
  * Obtiene el token de autenticación almacenado en el navegador (cliente)
  */
@@ -79,39 +66,6 @@ async function fetchWithAuth<T>(endpoint: string, options: RequestInit = {}): Pr
   }
 
   return response.json() as Promise<T>;
-}
-
-// ==========================================
-// 9. MÓDULO ALUMNO (PORTAL DEL ESTUDIANTE)
-// ==========================================
-
-/**
- * Obtiene el repositorio de materiales y guías de estudio del alumno (Pantalla 5)
- */
-export async function getMaterialesAlumno(
-  curso?: string,
-  formato?: string
-): Promise<MaterialesAlumnoData> {
-  if (simulated('alumno')) {
-    await mockDelay(250);
-    let mats = [...MOCK_MATERIALES_ALUMNO.materiales];
-    if (curso && curso !== 'Todos los cursos') {
-      mats = mats.filter(m => m.curso.toLowerCase() === curso.toLowerCase());
-    }
-    if (formato && formato !== 'Todos los archivos' && formato !== 'Todos') {
-      mats = mats.filter(m => m.formato.toLowerCase() === formato.toLowerCase());
-    }
-    return {
-      ...MOCK_MATERIALES_ALUMNO,
-      materiales: mats,
-      totalMateriales: mats.length
-    };
-  }
-  // TODO(backend): Confirmar endpoint GET /alumno/materiales con filtros
-  const query = new URLSearchParams();
-  if (curso && curso !== 'Todos los cursos') query.set('curso', curso);
-  if (formato && formato !== 'Todos los archivos') query.set('formato', formato);
-  return fetchWithAuth<MaterialesAlumnoData>(`/alumno/materiales?${query.toString()}`);
 }
 
 // ==========================================

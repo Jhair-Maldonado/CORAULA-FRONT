@@ -89,7 +89,7 @@ const MENU_SECTIONS: MenuSection[] = [
       { name: 'Personal', path: '/administrador/personal', icon: UserMultiple02Icon, action: 'staff.manage' },
       { name: 'Huella Digital', path: '/administrador/registroHuella', icon: FingerPrintIcon },
       { name: 'Auditoría', path: '/administrador/auditoria', icon: Shield01Icon, action: 'audit.read' },
-      { name: 'Chat', path: '/administrador/mensajeria', icon: Comment01Icon, badge: 3 },
+      { name: 'Mensajería', path: '/administrador/mensajeria', icon: Comment01Icon, action: 'messagingModeration.read' },
     ]
   }
 ];

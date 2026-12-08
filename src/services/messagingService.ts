@@ -48,24 +48,24 @@ export class MessagingValidationError extends Error {
 }
 
 /** Respuesta con forma distinta a la del contrato: se trata como un fallo genérico de la acción. */
-function invalidResponse(): never {
+export function invalidResponse(): never {
   throw new Error('La respuesta de mensajería no pudo verificarse.');
 }
 
 const isInt = (value: unknown, min: number, max: number): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
-const isPositiveId = (value: unknown): value is number => isInt(value, 1, Number.MAX_SAFE_INTEGER);
-const isText = (value: unknown): value is string => typeof value === 'string';
-const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
+export const isPositiveId = (value: unknown): value is number => isInt(value, 1, Number.MAX_SAFE_INTEGER);
+export const isText = (value: unknown): value is string => typeof value === 'string';
+export const isObject = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
-function pagingOf(query: MessagingPageQuery): { page: number; size: number } {
+export function pagingOf(query: MessagingPageQuery): { page: number; size: number } {
   const page = query.page ?? 0;
   const size = query.size ?? MESSAGING_PAGE_SIZE;
   if (!isInt(page, 0, MAX_PAGE) || !isInt(size, 1, PAGE_SIZE_MAX)) throw new MessagingValidationError('La paginación solicitada no es válida.');
   return { page, size };
 }
 
-function requireId(value: unknown, what: string): number {
+export function requireId(value: unknown, what: string): number {
   if (!isPositiveId(value)) throw new MessagingValidationError(`${what} no es válido.`);
   return value;
 }
@@ -89,19 +89,24 @@ export function parseConversation(value: unknown, expectedId?: number): Conversa
   };
 }
 
-/** Verifica la forma de un mensaje. */
+/**
+ * Verifica la forma de un mensaje.
+ * SECURITY: `reportedOpen` del backend actual NO se lee ni se exige: es true cuando cualquier participante reportó y permitiría deducir
+ * al denunciante, así que jamás debe derivarse «Reportado» de él. Solo cuenta `reportedByMe` (BACK #196): ausente o null equivale a false.
+ */
 export function parseMessage(value: unknown): ConversationMessageResponse {
   if (!isObject(value) || !isPositiveId(value.id) || !isPositiveId(value.conversationId) || !isPositiveId(value.senderUserId)
     || !isText(value.senderName) || !isText(value.senderRole) || !isText(value.content)
-    || !isText(value.sentAt) || typeof value.reportedOpen !== 'boolean') return invalidResponse();
+    || !isText(value.sentAt)) return invalidResponse();
+  if (value.reportedByMe !== undefined && value.reportedByMe !== null && typeof value.reportedByMe !== 'boolean') return invalidResponse();
   return {
     id: value.id, conversationId: value.conversationId, senderUserId: value.senderUserId, senderName: value.senderName,
     // Un rol desconocido no invalida la página: queda en null (sin etiqueta de rol y nunca «mío»).
-    senderRole: MESSAGING_ROLES.find(role => role === value.senderRole) ?? null, content: value.content, sentAt: value.sentAt, reportedOpen: value.reportedOpen,
+    senderRole: MESSAGING_ROLES.find(role => role === value.senderRole) ?? null, content: value.content, sentAt: value.sentAt, reportedByMe: value.reportedByMe === true,
   };
 }
 
-function parsePage<T>(value: unknown, paging: { page: number; size: number }, parse: (item: unknown) => T): PagedMessagingResponse<T> {
+export function parsePage<T>(value: unknown, paging: { page: number; size: number }, parse: (item: unknown) => T): PagedMessagingResponse<T> {
   if (!isObject(value) || !Array.isArray(value.content)) return invalidResponse();
   const { totalElements, totalPages } = value;
   if (value.page !== paging.page || value.size !== paging.size || !isInt(totalElements, 0, Number.MAX_SAFE_INTEGER)

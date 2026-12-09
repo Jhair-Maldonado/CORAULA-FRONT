@@ -14,6 +14,7 @@ import {
   type MockScheduleBlock, type MockStore, type MockTeacher,
 } from './shared';
 import { graduationRoutes } from './egreso';
+import { buildMiniPdf } from './apoderado';
 import {
   activitiesOf, attendanceOfDay, attendanceSession, evaluationResults, gradeWindow, managementActivitySheet, manualSheet, publicationView, saveAttendanceRecords, scheduleBlocks, scheduleView,
 } from './academico';
@@ -25,7 +26,20 @@ const ALERT_STATES = ['OPEN', 'REVIEWED', 'DISMISSED'];
 const ALERT_TYPES = ['DIFFERENT_ACTIVE_SESSION', 'NEW_DEVICE', 'OUTSIDE_SCHOOL_HOURS', 'ACCOUNT_LOCKED', 'MASS_GRADES', 'MASS_ATTENDANCE', 'MASS_ACCOUNTS'];
 const DECISIONS: readonly JustificationDecisionRequest['decision'][] = ['APROBADA', 'RECHAZADA', 'OBSERVADA'];
 
-function summary(s: StudentDetailResponse): StudentSummaryResponse {
+/**
+ * El backend solo muestra la matrícula ACTIVA (GetStudentByIdService): con una matrícula retirada o finalizada, todos los campos de
+ * la matrícula llegan en `null`. El store conserva los datos para que las demás rutas simuladas sigan funcionando.
+ */
+function activeEnrollmentOnly(s: StudentDetailResponse): StudentDetailResponse {
+  if (s.enrollmentStatus === 'ACTIVE') return s;
+  return {
+    ...s, enrollmentId: null, enrollmentStatus: null, academicPeriodId: null, academicPeriodName: null, sectionId: null, level: null,
+    grade: null, sectionName: null, enrollmentDate: null,
+  };
+}
+
+function summary(raw: StudentDetailResponse): StudentSummaryResponse {
+  const s = activeEnrollmentOnly(raw);
   return {
     studentId: s.studentId, studentCode: s.studentCode, dni: s.dni, firstNames: s.firstNames, paternalLastName: s.paternalLastName,
     maternalLastName: s.maternalLastName, birthDate: s.birthDate, studentStatus: s.studentStatus, enrollmentId: s.enrollmentId,
@@ -606,7 +620,34 @@ const academicRoutes: MockRoute[] = [
       if (typeof input.withdrawalReason !== 'string' || !input.withdrawalReason.trim()) return fail(400, 'El motivo del retiro es obligatorio.', 'VALIDATION_ERROR');
       if (student.enrollmentStatus !== 'ACTIVE') return fail(409, 'La matrícula ya no está activa.', 'ENROLLMENT_STATUS_CONFLICT');
       student.enrollmentStatus = 'WITHDRAWN';
+      store.withdrawals.push({
+        enrollmentId, studentId: student.studentId, academicPeriodName: student.academicPeriodName ?? '', grade: student.grade ?? 0, sectionName: student.sectionName ?? '',
+        enrollmentDate: student.enrollmentDate ?? '', withdrawalDate: input.withdrawalDate, withdrawalReason: input.withdrawalReason.trim(), withdrawalReasonCode: null,
+      });
       return ok({ ...enrollmentView(student), withdrawalDate: input.withdrawalDate, withdrawalReason: input.withdrawalReason });
+    },
+  },
+  {
+    // PR BACK #185 (issue #145): expediente PDF de retiro o traslado. Solo una matrícula WITHDRAWN del alumno (aunque esté reincorporado).
+    method: 'GET', pattern: '/v1/management/students/:studentId/enrollments/:enrollmentId/withdrawal-record.pdf', roles: ADMIN_ONLY,
+    handler: ({ store, params }) => {
+      const student = store.students.find(x => x.studentId === positiveInt(params.studentId));
+      if (!student) return fail(404, 'El estudiante no existe.', 'STUDENT_NOT_FOUND');
+      const enrollmentId = positiveInt(params.enrollmentId);
+      const withdrawn = store.withdrawals.find(w => w.enrollmentId === enrollmentId && w.studentId === student.studentId);
+      if (!withdrawn) {
+        // La matrícula vigente existe pero no está retirada; cualquier otro id no existe o es de otro alumno.
+        if (enrollmentId !== null && student.enrollmentId === enrollmentId) return fail(409, 'La matrícula no tiene expediente de retiro.', 'WITHDRAWAL_RECORD_UNAVAILABLE');
+        return fail(404, 'La matrícula no existe.', 'ENROLLMENT_NOT_FOUND');
+      }
+      const code = (student.studentCode ?? 'alumno').replace(/[^A-Za-z0-9_-]/g, '') || 'alumno';
+      const pdf = buildMiniPdf([
+        'CORAULA - Expediente de retiro (MODO SIMULADO)', studentFullName(student), `${withdrawn.academicPeriodName} - ${withdrawn.grade}. grado, seccion ${withdrawn.sectionName}`,
+        `Matricula: ${withdrawn.enrollmentDate}`, `Retiro: ${withdrawn.withdrawalDate}`, `Motivo: ${withdrawn.withdrawalReasonCode === 'TRANSFER' ? 'Traslado - ' : ''}${withdrawn.withdrawalReason}`,
+      ]);
+      return ok(new Blob([pdf as BlobPart], { type: 'application/pdf' }), 200, {
+        'content-type': 'application/pdf', 'content-disposition': `attachment; filename="expediente-retiro-${code}-${withdrawn.enrollmentId}.pdf"`, 'cache-control': 'no-store',
+      });
     },
   },
   {
@@ -958,7 +999,7 @@ export const adminRoutes: MockRoute[] = [
   },
   {
     method: 'GET', pattern: '/v1/management/students/:studentId', roles: MANAGEMENT,
-    handler: ({ store, params }) => { const s = store.students.find(x => x.studentId === positiveInt(params.studentId)); return s ? ok(s) : fail(404, 'El estudiante no existe.', 'STUDENT_NOT_FOUND'); },
+    handler: ({ store, params }) => { const s = store.students.find(x => x.studentId === positiveInt(params.studentId)); return s ? ok(activeEnrollmentOnly(s)) : fail(404, 'El estudiante no existe.', 'STUDENT_NOT_FOUND'); },
   },
   {
     method: 'PATCH', pattern: '/v1/management/students/:studentId', roles: MANAGEMENT,

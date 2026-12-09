@@ -1,5 +1,5 @@
 import httpClient from '@/services/httpClient';
-import { guardianReportFileName, withJsonErrorBody } from '@/services/padres/guardianReportService';
+import { pdfFileNameFromDisposition, withJsonErrorBody } from '@/lib/pdfDownload';
 import {
   GuardianContractError, parseGuardianAttendance, parseGuardianReport, parsePublishedBimesters,
 } from '@/lib/guardianContract';
@@ -99,7 +99,7 @@ export const studentPortalService = {
       throw new GuardianContractError('libreta en PDF');
     }
     const fallback = options.fallbackName ?? `libreta-alumno-${bimesterId}.pdf`;
-    return { blob, fileName: guardianReportFileName(response.headers?.['content-disposition'], fallback) };
+    return { blob, fileName: pdfFileNameFromDisposition(response.headers?.['content-disposition'], fallback) };
   },
 
   /** `GET /v1/student/section-courses`: cursos de la sección propia. 404 `STUDENT_NOT_ENROLLED` sin matrícula activa. */

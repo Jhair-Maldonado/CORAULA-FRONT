@@ -96,6 +96,23 @@ export interface MockGraduationRow {
   graduationDate: string | null;
 }
 
+/**
+ * Matrícula retirada (WITHDRAWN) de un alumno, para el expediente PDF de retiro (FRONT #203). Es un conjunto aparte de `students`:
+ * el backend real solo muestra la matrícula ACTIVA en el detalle del alumno, y las retiradas se consultan por su id.
+ * `withdrawalReasonCode` es `null` mientras el backend no lo exponga en la matrícula.
+ */
+export interface MockWithdrawnEnrollment {
+  enrollmentId: number;
+  studentId: number;
+  academicPeriodName: string;
+  grade: number;
+  sectionName: string;
+  enrollmentDate: string;
+  withdrawalDate: string;
+  withdrawalReason: string;
+  withdrawalReasonCode: 'TRANSFER' | null;
+}
+
 export interface MockStore {
   nextId(): number;
   now(): Date;
@@ -110,6 +127,8 @@ export interface MockStore {
   /** Criterios de evaluación: se siembran con `criteriaFor` y las escrituras de /evaluation-criteria los modifican. */
   criteria: MockCriterion[];
   students: StudentDetailResponse[];
+  /** Matrículas retiradas de los alumnos (expediente de retiro, FRONT #203); el retiro por API agrega la suya. */
+  withdrawals: MockWithdrawnEnrollment[];
   /** Matrículas del periodo terminado para el egreso por lote (FRONT #202). */
   graduation: MockGraduationRow[];
   /** Hijos vinculados a padre@demo.local. */
@@ -361,6 +380,11 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
       id: k.id, courseId: c.id, academicPeriodId: PERIOD.id, name: k.name, description: null, order: k.order, type: 'MANUAL' as const, active: true,
     }))),
     students,
+    // María (59) ya tiene otra matrícula ACTIVA (503): el expediente de su matrícula anterior sigue disponible.
+    withdrawals: [{
+      enrollmentId: 9101, studentId: 59, academicPeriodName: PERIOD_2025.name, grade: 4, sectionName: 'A', enrollmentDate: '2025-03-03',
+      withdrawalDate: '2025-08-18', withdrawalReason: 'Traslado de la familia a otra ciudad.', withdrawalReasonCode: 'TRANSFER',
+    }],
     graduation: seedGraduation(),
     guardianStudentIds: [57, 58, 61],
     attendance: new Map(),

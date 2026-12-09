@@ -1,6 +1,6 @@
 // Libreta bimestral publicada para el apoderado (FRONT #56, docs/guardian-report.md).
-import { isAxiosError } from 'axios';
 import httpClient from '@/services/httpClient';
+import { pdfFileNameFromDisposition, withJsonErrorBody } from '@/lib/pdfDownload';
 import { GuardianContractError, parseGuardianReport, parsePublishedBimesters } from '@/lib/guardianContract';
 import { isGuardianStudentId } from '@/services/padres/guardianAttendanceService';
 import { GuardianValidationError, guardianReadErrorMessage } from '@/services/padres/guardianErrors';
@@ -16,21 +16,8 @@ function bimesterId(value: number): number {
   return value;
 }
 
-/**
- * Nombre de archivo a partir de Content-Disposition, saneado: solo [A-Za-z0-9_.-], sin rutas y con extensión .pdf.
- * Si falta o no es válido, usa el nombre de respaldo.
- */
-export function guardianReportFileName(contentDisposition: unknown, fallback: string): string {
-  const header = typeof contentDisposition === 'string' ? contentDisposition : '';
-  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(header);
-  let name = '';
-  if (match) {
-    try { name = decodeURIComponent(match[1]); } catch { name = match[1]; }
-  }
-  name = name.split(/[\\/]/).pop()?.replace(/[^A-Za-z0-9_.-]/g, '').replace(/^\.+/, '') ?? '';
-  if (!/\.pdf$/i.test(name) || name.length > 120 || name.length <= 4) return fallback;
-  return name;
-}
+/** Reexportado desde `@/lib/pdfDownload` (D3 de FRONT #203): mismo comportamiento. */
+export const guardianReportFileName = pdfFileNameFromDisposition;
 
 /** Respaldo cuando falta Content-Disposition: libreta-{código saneado | alumno}-{número de bimestre}.pdf. */
 export function guardianReportFallbackName(studentCode: string | null, bimesterNumber: number): string {
@@ -65,14 +52,8 @@ export function sortPublishedBimesters(list: GuardianPublishedBimester[]): Guard
   return periods.flatMap(period => list.filter(b => b.academicPeriodId === period).sort((a, b) => b.number - a.number));
 }
 
-/** Con responseType blob, el cuerpo de error llega como Blob: se convierte a objeto para leer su code. */
-export async function withJsonErrorBody(error: unknown): Promise<unknown> {
-  if (!isAxiosError(error) || !error.response || !(error.response.data instanceof Blob)) return error;
-  let data: unknown = null;
-  try { data = JSON.parse(await error.response.data.text()); } catch { data = null; }
-  error.response.data = data && typeof data === 'object' ? data : null;
-  return error;
-}
+/** Reexportado desde `@/lib/pdfDownload` (D3 de FRONT #203): mismo comportamiento. */
+export { withJsonErrorBody };
 
 export const guardianReportService = {
   /** Bimestres publicados disponibles, del más reciente al más antiguo. */

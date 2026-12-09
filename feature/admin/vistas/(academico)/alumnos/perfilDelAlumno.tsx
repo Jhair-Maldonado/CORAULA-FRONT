@@ -314,6 +314,7 @@ function StudentProfile({ studentId, sectionId }: { studentId: string; sectionId
               </div>
             </section>
             <div className="flex flex-col gap-6">
+              {/* TODO(backend): montar en el historial de matrículas el WithdrawalRecordButton (FRONT #203, docs/modulos/admin-expediente-retiro.md) cuando exista GET …/students/{studentId}/enrollments (issue de backend pendiente). */}
               <section className="bg-white rounded-2xl border border-line p-5 md:p-6 shadow-sm">
                 <h2 className="text-xs font-bold uppercase tracking-wider text-ink flex items-center gap-2 mb-4"><BookOpen01Icon size={18} aria-hidden="true" className="text-accent shrink-0" />Matrícula actual</h2>
                 {student.tieneMatriculaActiva ? <div className="grid grid-cols-1 gap-3">

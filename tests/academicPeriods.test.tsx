@@ -129,11 +129,20 @@ test('DIRECTIVO reads the list without actions; other roles trigger no request (
     assert.ok(lists > 0); assert.match(h.text(), /Año escolar 2026.*Año escolar 2027/); assert.match(h.text(), /solo lectura/);
     for (const label of ['Crear periodo', 'Editar', 'Desactivar', 'Reactivar']) assert.equal(h.button(label), undefined, label);
     assert.doesNotMatch(h.text(), /Acciones/);
+    // FRONT #202: el egreso es solo del ADMINISTRADOR.
+    assert.equal(h.renderer.root.findAllByType('a').filter(node => String(node.props.href).endsWith('/egreso')).length, 0);
   });
   lists = 0;
   await view({ role: 'DOCENTE', list: async () => { lists++; return []; } }, async h => {
     assert.match(h.text(), /No tienes acceso a la gestión de periodos académicos/);
     assert.equal(lists, 0); assert.equal(h.button('Crear periodo'), undefined);
+  });
+});
+
+test('ADMINISTRADOR sees one «Egreso de 5.º» link per period pointing to its own egreso route (#202)', async () => {
+  await view({}, async h => {
+    const links = h.renderer.root.findAllByType('a').filter(node => text(node) === 'Egreso de 5.º');
+    assert.deepEqual(links.map(node => node.props.href), ['/administrador/periodos/1/egreso', '/administrador/periodos/2/egreso']);
   });
 });
 
@@ -356,7 +365,7 @@ test('active dependencies close the dialog, reload once and show each blocking t
     assert.match(page, /No se puede desactivar el periodo.*Registros activos que impiden desactivar «Año escolar 2026»/);
     assert.match(page, /Matrículas activas: 25.*IDs: 1, 2, .*20 y 5 más.*perfil del alumno.*Secciones activas: 2.*IDs: 4, 7.*Bimestres en revisión: 1.*Cerrados o Anulados/);
     assert.doesNotMatch(page, /FUTURE_TYPE|PRIVATE/);
-    const hrefs = h.renderer.root.findAllByType('a').map(node => node.props.href);
+    const hrefs = h.renderer.root.findAllByType('a').map(node => node.props.href).filter(href => !String(href).endsWith('/egreso'));
     assert.deepEqual(hrefs, ['/administrador/alumnos', '/administrador/secciones', '/administrador/bimestres']);
   });
   await view({ list: async () => [period(1)], deactivate: async () => { throw codeError(409, 'ACADEMIC_PERIOD_HAS_ACTIVE_DEPENDENCIES', 'bad'); } }, async h => {

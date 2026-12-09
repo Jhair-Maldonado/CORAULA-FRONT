@@ -7,7 +7,7 @@ import { POLITICA_USO, type CatalogoPolitica, type PoliticaDocumento } from '@/c
 import { usagePolicyService } from '@/services/usagePolicyService';
 
 export interface UseUsagePolicyAcceptance {
-  /** Versión pendiente informada por el login, o null si no hay aceptación pendiente. */
+  /** Versión pendiente (login o GET de estado), o null si no hay aceptación pendiente. Vacía si llegó el 403 y aún no se pudo consultar. */
   version: string | null;
   /** Documento de esa versión en el catálogo; null si no hay pendiente o la versión no tiene texto. */
   policy: PoliticaDocumento | null;
@@ -17,6 +17,8 @@ export interface UseUsagePolicyAcceptance {
   error: UsagePolicyErrorView | null;
   /** Registra la aceptación. Devuelve true solo con el 200 del backend; ignora los envíos mientras hay uno en curso. */
   submit: () => Promise<boolean>;
+  /** Vuelve a consultar la versión vigente (GET /v1/me/usage-policy); útil cuando la versión pendiente está vacía. */
+  refresh: () => Promise<void>;
 }
 
 /**
@@ -38,9 +40,11 @@ export function useUsagePolicyAcceptance(catalog: CatalogoPolitica = POLITICA_US
   const version = auth?.usagePolicyPending?.version ?? null;
   const policy = findPolicyDocument(version, catalog);
   const complete = auth?.completeUsagePolicy;
+  const refreshAuth = auth?.refreshUsagePolicy;
+  const refresh = useCallback(() => refreshAuth?.() ?? Promise.resolve(), [refreshAuth]);
 
   const submit = useCallback(async (): Promise<boolean> => {
-    if (inFlightRef.current || !accepted || !policy || version === null) return false;
+    if (inFlightRef.current || !accepted || !policy || version === null || version === '') return false;
     inFlightRef.current = true;
     const initialToken = authRef.current?.token ?? null;
     setSubmitting(true);
@@ -62,5 +66,5 @@ export function useUsagePolicyAcceptance(catalog: CatalogoPolitica = POLITICA_US
     }
   }, [accepted, policy, version, complete]);
 
-  return { version, policy, accepted, setAccepted, submitting, error, submit };
+  return { version, policy, accepted, setAccepted, submitting, error, submit, refresh };
 }

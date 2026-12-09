@@ -14,6 +14,7 @@ import { useConversationThread } from '../src/hooks/useConversationThread';
 import httpClient from '../src/services/httpClient';
 import { createMockAdapter, MOCK_ROUTES } from '../src/mocks/http/mockAdapter';
 import { MOCK_BLOCKED_TERM } from '../src/mocks/http/fixtures/messaging';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore, type MockStore } from '../src/mocks/http/fixtures/shared';
 import { createMockToken } from '../src/mocks/http/mockAuth';
 import { messagingService } from '../src/services/messagingService';
@@ -82,7 +83,7 @@ async function mount(element: React.ReactElement, options: MountOptions, run: (v
   const doc: Doc = { activeElement: null, visibilityState: 'visible', body: { style: { overflow: '' } } };
   Object.defineProperty(globalThis, 'self', { configurable: true, value: globalThis });
   Object.defineProperty(globalThis, 'document', { configurable: true, value: doc });
-  const store = options.store ?? createMockStore(() => NOW);
+  const store = options.store ?? withUsagePolicyAccepted(createMockStore(() => NOW));
   const inner = backend(store, options.role);
   const adapter = options.wrap ? options.wrap(inner) : inner;
   let renderer!: ReactTestRenderer;
@@ -196,7 +197,7 @@ test('docente: fuera de horario el campo y el botón se deshabilitan, aparece el
 });
 
 test('docente: el 409 de horario del backend muestra el mensaje claro y conserva el texto', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   store.messaging.now = AFTER_HOURS;
   await mount(<VistaChatDocente />, { role: 'DOCENTE', store, clock: IN_HOURS }, async view => {
     await view.type('Mensaje', 'Hola a todos');
@@ -347,7 +348,7 @@ test('docente: fuera de horario «Nueva conversación» queda deshabilitada con 
 // ---------- Estados ----------
 
 test('estados: vacío, error 500 con Reintentar, 403 sin Reintentar y carga', async () => {
-  const empty = createMockStore(() => NOW);
+  const empty = withUsagePolicyAccepted(createMockStore(() => NOW));
   empty.messaging.conversations = [];
   await mount(<VistaChatDocente />, { role: 'DOCENTE', store: empty }, async view => {
     assert.ok(view.text().includes('Todavía no tienes conversaciones.'));
@@ -390,7 +391,7 @@ test('estados del hilo: error con Reintentar y 403 de la conversación', async (
 });
 
 test('«Cargar anteriores» pide la página siguiente y antepone los mensajes más antiguos', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   const base = store.messaging.messages.find(m => m.conversationId === 1)!;
   for (let i = 0; i < 22; i++) {
     store.messaging.messages.push({ ...base, id: 500 + i, content: `Mensaje de relleno ${i}`, sentAt: new Date(NOW.getTime() - (400 - i) * 3_600_000).toISOString() });
@@ -461,7 +462,7 @@ test('apoderado: «Nueva conversación» elige hijo y docente, y crea la convers
 });
 
 test('apoderado: un hijo sin docentes disponibles muestra el vacío y no permite continuar', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   for (const sc of store.sectionCourses) sc.teacherId = null;
   await mount(<ChatPadre />, { role: 'APODERADO', store }, async view => {
     await view.press('Nueva conversación');
@@ -520,7 +521,7 @@ test('alumno: fuera de horario no puede escribir y el 422 conserva su texto', as
 });
 
 test('hilo compartido: lo que escribe el apoderado lo ve el alumno y viceversa (mismo backend simulado)', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   await mount(<ChatPadre />, { role: 'APODERADO', store }, async view => {
     await view.type('Mensaje', 'Mensaje de la mamá para todos');
     await view.submit('Mensaje');
@@ -570,7 +571,7 @@ function Probe({ pollMs, onState }: { pollMs: number; onState: (rows: number, me
 }
 
 test('sondeo: la lista y el hilo se refrescan con la pestaña visible y se detienen al ocultarla y al desmontar', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   await mount(<Probe pollMs={25} onState={() => {}} />, { role: 'DOCENTE', store }, async view => {
     const lists = () => view.calls.filter(c => c.url === '/v1/me/conversations').length;
     const threads = () => view.calls.filter(c => /\/conversations\/1\/messages$/.test(c.url ?? '')).length;
@@ -596,7 +597,7 @@ test('sondeo: la lista y el hilo se refrescan con la pestaña visible y se detie
 });
 
 test('sondeo: el hilo incorpora mensajes nuevos y al desmontar se limpian el intervalo y las peticiones en curso', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   const seen: number[] = [];
   const signals: AbortSignal[] = [];
   let slow = false;
@@ -626,7 +627,7 @@ test('sondeo: el hilo incorpora mensajes nuevos y al desmontar se limpian el int
 // ---------- Backend simulado ----------
 
 test('mock: paginación descendente, ids ajenos e inexistentes, rol sin permiso y docentes del apoderado', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   const run = async (role: keyof typeof EMAIL, fn: () => Promise<void>) => withAdapter(backend(store, role), async () => { await fn(); });
   const status = async (promise: Promise<unknown>) => { try { await promise; return 200; } catch (error) { assert.ok(isAxiosError(error)); return error.response?.status ?? 0; } };
   const code = async (promise: Promise<unknown>) => { try { await promise; return null; } catch (error) { return isAxiosError(error) ? (error.response?.data as { code?: string }).code ?? null : null; } };
@@ -697,7 +698,7 @@ const openReport = (store: ReturnType<typeof createMockStore>, messageId: number
 };
 
 test('docente: un reporte ajeno no pinta «Reportado»; tras reportar sí, al recargar el denunciante lo sigue viendo y deja de verse al resolverse', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   const guardianMessage = store.messaging.messages.find(m => m.conversationId === 1 && m.senderRole === 'APODERADO')!;
   openReport(store, guardianMessage.id, 1, 970);
   await mount(<VistaChatDocente />, { role: 'DOCENTE', store }, async view => {
@@ -726,7 +727,7 @@ test('docente: un reporte ajeno no pinta «Reportado»; tras reportar sí, al re
 });
 
 test('apoderado y alumno: los reportes abiertos de otros participantes no pintan «Reportado»', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   for (const m of store.messaging.messages) openReport(store, m.id, m.conversationId, 960);
   await mount(<ChatPadre />, { role: 'APODERADO', store }, async view => { assert.equal(view.buttons(/^Reportado$/).length, 0); });
   await mount(<VistaMensajesAlumno />, { role: 'ESTUDIANTE', store }, async view => { assert.equal(view.buttons(/^Reportado$/).length, 0); });
@@ -752,7 +753,7 @@ test('alumno: «Actualizar» refresca la lista y el hilo abierto', async () => {
 // ---------- M-2: docentes del apoderado condicionados por permiso ----------
 
 test('nueva conversación en modo apoderado: sin el permiso conversation.teachers no se piden los docentes', async () => {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   const guardianBackend = backend(store, 'APODERADO');
   await mount(<ModalNuevaConversacion open mode="GUARDIAN" onClose={() => {}} onCreated={() => {}} />, {
     role: 'DOCENTE', store, wrap: inner => config => (/\/guardian\/students$/.test(config.url ?? '') ? guardianBackend(config) : inner(config)),

@@ -4,7 +4,7 @@ import type { AcademicPeriod } from '@/types/academicPeriodApi';
 import type { Bimester } from '@/types/evaluationApi';
 import type { SectionResponse } from '@/types/sectionApi';
 import type { CourseResponse } from '@/types/courseApi';
-import type { GuardianSummaryResponse, StudentDetailResponse } from '@/types/studentApi';
+import type { EnrollmentStatus, GuardianSummaryResponse, StudentDetailResponse, StudentLevel, StudentStatus } from '@/types/studentApi';
 import type { TeacherResponse } from '@/types/teacherApi';
 import type { SchoolDay } from '@/types/scheduleApi';
 import type { IncidenciaResponse } from '@/types/incidenciasApi';
@@ -77,6 +77,25 @@ export interface MockCriterionGrade {
 /** Publicación de libretas. `enrollmentIds` es la foto de matrículas al publicar: quien se matricula después no tiene libreta de ese bimestre. */
 export interface MockPublication { bimesterId: number; publishedAt: string; revision: number; enrollmentIds: number[] }
 
+/**
+ * Matrícula de un periodo ya terminado para el egreso (FRONT #202). Es un conjunto aparte de `students`: el egreso y la
+ * finalización de matrículas solo lo leen y lo modifican a él. `graduationDate` se llena al egresar (o ya viene sembrado).
+ */
+export interface MockGraduationRow {
+  enrollmentId: number;
+  studentId: number;
+  academicPeriodId: number;
+  fullName: string;
+  level: StudentLevel;
+  grade: number;
+  section: string;
+  enrollmentStatus: EnrollmentStatus;
+  studentStatus: StudentStatus;
+  /** El alumno tiene otra matrícula ACTIVA (ACTIVE_ENROLLMENT_EXISTS). */
+  hasOtherActiveEnrollment: boolean;
+  graduationDate: string | null;
+}
+
 export interface MockStore {
   nextId(): number;
   now(): Date;
@@ -91,6 +110,8 @@ export interface MockStore {
   /** Criterios de evaluación: se siembran con `criteriaFor` y las escrituras de /evaluation-criteria los modifican. */
   criteria: MockCriterion[];
   students: StudentDetailResponse[];
+  /** Matrículas del periodo terminado para el egreso por lote (FRONT #202). */
+  graduation: MockGraduationRow[];
   /** Hijos vinculados a padre@demo.local. */
   guardianStudentIds: number[];
   /** Asistencia guardada por el docente: clave `${scheduleId}|${fecha}` → enrollmentId → estado. */
@@ -158,6 +179,9 @@ export const studentFullName = (s: Pick<StudentDetailResponse, 'firstNames' | 'p
   [s.firstNames, s.paternalLastName, s.maternalLastName].filter(Boolean).join(' ');
 
 const PERIOD: AcademicPeriod = { id: 1, name: 'Año escolar 2026', startDate: '2026-03-02', endDate: '2026-12-18', active: true, current: true };
+
+/** Periodo ya terminado e inactivo: el único cuyo egreso se puede confirmar en el MOCK (FRONT #202). */
+const PERIOD_2025: AcademicPeriod = { id: 2, name: 'Año escolar 2025', startDate: '2025-03-03', endDate: '2025-12-19', active: false, current: false };
 
 const BIMESTERS: Bimester[] = [
   { id: 11, academicPeriodId: 1, number: 1, name: 'I Bimestre', startDate: '2026-03-02', endDate: '2026-05-08', status: 'CERRADO' },
@@ -272,6 +296,36 @@ function seedScheduleBlocks(sectionCourses: MockSectionCourse[]): MockScheduleBl
   return [...weekly, ...extra];
 }
 
+/**
+ * Egreso de «Año escolar 2025» (FRONT #202): cinco matrículas elegibles (una con dos matrículas del mismo alumno), tres sin finalizar
+ * para probar el lote, un excluido por cada otro motivo y matrículas de otros grados, que la pantalla solo cuenta. Nombres ficticios.
+ */
+function seedGraduation(): MockGraduationRow[] {
+  const row = (enrollmentId: number, studentId: number, fullName: string, section: string, over: Partial<MockGraduationRow> = {}): MockGraduationRow => ({
+    enrollmentId, studentId, academicPeriodId: 2, fullName, level: 'SECONDARY', grade: 5, section, enrollmentStatus: 'COMPLETED', studentStatus: 'ACTIVE',
+    hasOtherActiveEnrollment: false, graduationDate: null, ...over,
+  });
+  return [
+    row(9001, 7001, 'Valeria Campos Demo', 'A'),
+    row(9002, 7002, 'Diego Ramos Demo', 'A'),
+    row(9003, 7003, 'Camila Rojas Demo', 'B'),
+    row(9004, 7004, 'Mateo Vargas Demo', 'B', { studentStatus: 'SUSPENDED' }),
+    // Un alumno con dos matrículas finalizadas: cuenta como un alumno y dos matrículas.
+    row(9005, 7005, 'Renzo Paredes Demo', 'B'),
+    row(9006, 7005, 'Renzo Paredes Demo', 'B'),
+    row(9010, 7010, 'Lucía Flores Demo', 'A', { enrollmentStatus: 'ACTIVE' }),
+    row(9011, 7011, 'Andrés Soto Demo', 'A', { enrollmentStatus: 'ACTIVE' }),
+    row(9012, 7012, 'Fabiana León Demo', 'B', { enrollmentStatus: 'ACTIVE' }),
+    row(9013, 7013, 'Sebastián Mora Demo', 'A', { studentStatus: 'GRADUATED', graduationDate: '2025-12-22' }),
+    row(9014, 7014, 'Daniela Cruz Demo', 'B', { studentStatus: 'DEACTIVATED' }),
+    row(9015, 7015, 'Joaquín Peña Demo', 'A', { hasOtherActiveEnrollment: true }),
+    row(9020, 7020, 'Pablo Núñez Demo', 'A', { grade: 4 }),
+    row(9021, 7021, 'Rocío Medina Demo', 'B', { grade: 4 }),
+    row(9022, 7022, 'Tomás Gil Demo', 'A', { level: 'PRIMARY' }),
+    row(9023, 7023, 'Ximena Ortiz Demo', 'A', { grade: 1 }),
+  ];
+}
+
 export function createMockStore(now: () => Date = () => new Date()): MockStore {
   let id = 10_000;
   const nextId = () => ++id;
@@ -296,7 +350,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
   const store: MockStore = {
     nextId,
     now,
-    periods: [{ ...PERIOD }],
+    periods: [{ ...PERIOD }, { ...PERIOD_2025 }],
     bimesters: BIMESTERS.map(b => ({ ...b })),
     sections: SECTIONS.map(s => ({ ...s })),
     courses: COURSES.map(c => ({ ...c })),
@@ -307,6 +361,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
       id: k.id, courseId: c.id, academicPeriodId: PERIOD.id, name: k.name, description: null, order: k.order, type: 'MANUAL' as const, active: true,
     }))),
     students,
+    graduation: seedGraduation(),
     guardianStudentIds: [57, 58, 61],
     attendance: new Map(),
     criterionGrades: seedGrades(students, sectionCourses, nextId),

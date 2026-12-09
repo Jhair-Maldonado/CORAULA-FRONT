@@ -38,6 +38,10 @@ export const ACTION_ROLES = {
   'student.create': [A],
   'enrollment.withdraw': [A],
   'enrollment.create': [A],
+  /** Finalizar una matrícula ACTIVA (FRONT #202): requisito del egreso. */
+  'enrollment.complete': [A],
+  /** Egreso de 5.º de secundaria por lote (FRONT #202; PR BACK #185, issue #145): vista previa y confirmación. */
+  'student.graduate': [A],
   /** Suspender, reactivar y desactivar un alumno. */
   'student.changeState': [A],
   'guardian.create': [A],
@@ -117,6 +121,11 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'student.create': [ep('POST', '/students')],
   'enrollment.withdraw': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/withdraw')],
   'enrollment.create': [ep('POST', '/students/{studentId}/enrollments')],
+  'enrollment.complete': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/complete')],
+  'student.graduate': [
+    ep('POST', '/academic-periods/{id}/graduation/preview'),
+    ep('POST', '/academic-periods/{id}/graduation/confirm'),
+  ],
   'student.changeState': [
     ep('PATCH', '/students/{studentId}/suspend'),
     ep('PATCH', '/students/{studentId}/reactivate'),
@@ -173,7 +182,10 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
     { metodo: 'DELETE', ruta: '/api/v1/management/messaging/terms/{id}' },
   ],
   'conversation.supervise': [{ metodo: 'POST', ruta: '/api/v1/management/messaging/conversations/{id}/supervise' }],
-  'usagePolicy.accept': [{ metodo: 'POST', ruta: '/api/v1/me/usage-policy/acceptance' }],
+  'usagePolicy.accept': [
+    { metodo: 'GET', ruta: '/api/v1/me/usage-policy' },
+    { metodo: 'POST', ruta: '/api/v1/me/usage-policy/acceptance' },
+  ],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */
@@ -204,8 +216,8 @@ export function canWithSession(auth: PermissionSession | null | undefined, actio
   return !!auth && auth.status === 'authenticated' && auth.sessionValid && can(auth.role, action);
 }
 
-/** Error 403 de permisos (no el 403 del cambio obligatorio de contraseña). */
+/** Error 403 de permisos (no el 403 del cambio obligatorio de contraseña ni el de la política de uso pendiente). */
 export function isForbidden(error: unknown): boolean {
   const e = error as { response?: { status?: number; data?: { code?: string } } } | null | undefined;
-  return e?.response?.status === 403 && e.response.data?.code !== 'PASSWORD_CHANGE_REQUIRED';
+  return e?.response?.status === 403 && e.response.data?.code !== 'PASSWORD_CHANGE_REQUIRED' && e.response.data?.code !== 'USAGE_POLICY_ACCEPTANCE_REQUIRED';
 }

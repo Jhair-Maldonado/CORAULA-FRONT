@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useContext, useEffect, useRef } from 'react';
+import React, { useContext, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Logout01Icon } from 'hugeicons-react';
 import { AuthContext } from '@/contexts/AuthContext';
@@ -21,19 +21,27 @@ const pageClass = 'min-h-screen w-full bg-canvas flex items-center justify-cente
 /**
  * Pantalla obligatoria de aceptación de la política de uso del personal (FRONT #200, RFC-027).
  * DECISION(#200): no se obliga a recorrer el texto hasta el final; basta con marcar «He leído y acepto».
- * SECURITY: el bloqueo es solo de interfaz; el backend no exige la aceptación.
+ * DECISION(#224): el bloqueo real es del servidor (BACK #203); esta pantalla es la capa de interfaz. Si el 403 llegó y la
+ * versión vigente aún no se pudo consultar (pendiente sin versión), se ofrece «Reintentar» en lugar de un error bloqueante.
  */
 export default function AceptacionPolitica({ catalog = POLITICA_USO }: AceptacionPoliticaProps) {
   const router = useRouter();
   const authContext = useContext(AuthContext);
   const canAccept = useCan('usagePolicy.accept');
-  const { version, policy, accepted, setAccepted, submitting, error, submit } = useUsagePolicyAcceptance(catalog);
+  const { version, policy, accepted, setAccepted, submitting, error, submit, refresh } = useUsagePolicyAcceptance(catalog);
   const headingRef = useRef<HTMLHeadingElement>(null);
   const navigatedRef = useRef(false);
+  const mountedRef = useRef(true);
+  const [retrying, setRetrying] = useState(false);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => { mountedRef.current = false; };
+  }, []);
 
   const status = authContext?.status;
   const loggingOut = authContext?.loggingOut === true;
   const pending = !!authContext?.usagePolicyPending && canAccept;
+  const checking = authContext?.usagePolicyChecking === true && canAccept;
   const portal = portalPathForRole(authContext?.role ?? null);
 
   useEffect(() => {
@@ -42,12 +50,12 @@ export default function AceptacionPolitica({ catalog = POLITICA_USO }: Aceptacio
     if (status === 'unauthenticated') {
       navigatedRef.current = true;
       router.replace(STAFF_LOGIN_ROUTE);
-    } else if (status === 'authenticated' && !pending) {
+    } else if (status === 'authenticated' && !pending && !checking) {
       // Sin aceptación pendiente (apoderado, alumno o ya aceptada) esta pantalla no corresponde.
       navigatedRef.current = true;
       router.replace(portal);
     }
-  }, [status, pending, loggingOut, portal, router]);
+  }, [status, pending, checking, loggingOut, portal, router]);
 
   const ready = status === 'authenticated' && pending;
   useEffect(() => {
@@ -69,6 +77,47 @@ export default function AceptacionPolitica({ catalog = POLITICA_USO }: Aceptacio
       Cerrar sesión
     </button>
   );
+
+  const fetching = authContext.usagePolicyFetching === true;
+
+  const retry = async () => {
+    setRetrying(true);
+    try {
+      await refresh();
+    } finally {
+      if (mountedRef.current) setRetrying(false);
+    }
+  };
+
+  // R6: mientras la primera consulta sigue en vuelo no se muestra un error que aún no ocurrió.
+  if (version === '' && fetching && !retrying) {
+    return <GlobalLoader />;
+  }
+
+  if (version === '') {
+    const busy = retrying || fetching;
+    return (
+      <main className={pageClass}>
+        <div className={cardClass}>
+          <span className="text-[11px] font-bold tracking-widest uppercase text-accent">CORAULA</span>
+          <h1 ref={headingRef} tabIndex={-1} className="text-[22px] font-bold text-ink tracking-tight mt-2 outline-none">Política de uso</h1>
+          <div role="alert" className="mt-4 text-center bg-red-50 text-red-600 text-xs py-2 px-3 rounded-xl border border-red-100 font-medium">
+            No se pudo consultar la política de uso vigente. Inténtalo nuevamente.
+            <button
+              type="button"
+              onClick={() => { void retry(); }}
+              disabled={busy}
+              aria-busy={busy}
+              className="ml-2 underline font-semibold cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+            >
+              {busy ? 'Consultando…' : 'Reintentar'}
+            </button>
+          </div>
+          <div className="mt-5 flex justify-end">{logoutButton}</div>
+        </div>
+      </main>
+    );
+  }
 
   if (!policy || version === null) {
     return (

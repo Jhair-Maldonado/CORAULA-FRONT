@@ -1,4 +1,4 @@
-import test from 'node:test';
+import test, { mock } from 'node:test';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import React from 'react';
@@ -12,9 +12,10 @@ import { PasswordChangeGate } from '../src/components/PasswordChangeGate';
 import { UsagePolicyGate } from '../src/components/UsagePolicyGate';
 import { findPolicyDocument, toUsagePolicyErrorView } from '../src/adapters/usagePolicyAdapter';
 import { POLITICA_USO, type CatalogoPolitica } from '../src/content/politicaUso';
-import { UNAUTHORIZED_EVENT } from '../src/services/httpClient';
+import httpClient, { UNAUTHORIZED_EVENT, USAGE_POLICY_REQUIRED_EVENT } from '../src/services/httpClient';
+import { API_TIMEOUT } from '../src/config/appConfig';
 import {
-  USAGE_POLICY_ACCEPTANCE_PATH, UsagePolicyValidationError, usagePolicyService,
+  USAGE_POLICY_ACCEPTANCE_PATH, USAGE_POLICY_STATUS_PATH, UsagePolicyValidationError, usagePolicyService,
 } from '../src/services/usagePolicyService';
 import { sha256Hex } from '../src/utils/sha256';
 import { postLoginPath, USAGE_POLICY_ROUTE } from '../src/utils/authRoutes';
@@ -215,7 +216,12 @@ test('error de red o 5xx: mensaje propio con «Reintentar» que vuelve a enviar'
   let calls = 0;
   await withAuth({
     stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, extraStorage: pending(), pathname: USAGE_POLICY_ROUTE, page: policyPage(),
-    adapter: async c => { calls += 1; if (calls === 1) throw httpError(c, 503, { message: 'detalle interno' }); return OK_ACCEPTANCE(c); },
+    adapter: async c => {
+      if (c.method === 'get') throw httpError(c, 503, {}); // rehidratación: falla y conserva lo guardado
+      calls += 1;
+      if (calls === 1) throw httpError(c, 503, { message: 'detalle interno' });
+      return OK_ACCEPTANCE(c);
+    },
   }, async r => {
     await check(r.renderer);
     await submit(r.renderer);
@@ -533,5 +539,446 @@ test('multi-pestaña: si el token cambia durante el POST, no se completa ni se n
     assert.deepEqual(JSON.parse(r.storage.getItem(USAGE_POLICY_STORAGE_KEY)!), { subHash: sha256Hex(SUB), version: 'v-test' });
     assert.equal(r.storage.getItem('token'), newToken);
     assert.equal(r.session().status, 'authenticated');
+  });
+});
+
+// ── FRONT #224: el servidor exige la aceptación (BACK #203) y GET /v1/me/usage-policy rehidrata el estado ──
+
+interface PolicyServer {
+  status: unknown;
+  /** Estado HTTP con el que falla el GET, 'network' para un fallo sin respuesta, o null si responde. */
+  failure: number | 'network' | null;
+  /** Mientras exista, el GET espera a que se resuelva. */
+  hold: Promise<void> | null;
+}
+const STATUS_PENDING = { currentVersion: 'v-test', accepted: false, acceptedAt: null };
+const STATUS_ACCEPTED = { currentVersion: 'v-test', accepted: true, acceptedAt: '2026-12-08T15:00:00Z' };
+const policyServer = (status: unknown = STATUS_ACCEPTED): PolicyServer => ({ status, failure: null, hold: null });
+const PROTECTED_URL = '/v1/teacher/courses';
+
+/** Backend simulado: GET de estado configurable, logout 204 y una ruta protegida que responde el 403 de la política. */
+const serverAdapter = (server: PolicyServer) => async (config: Parameters<typeof okResponse>[0]) => {
+  if (config.url === USAGE_POLICY_STATUS_PATH) {
+    if (server.hold) await server.hold;
+    if (server.failure === 'network') throw new Error('sin conexión');
+    if (typeof server.failure === 'number') throw httpError(config, server.failure, { error: 'x', message: 'detalle interno' });
+    return okResponse(config, server.status);
+  }
+  if (config.url === PROTECTED_URL) throw httpError(config, 403, { error: 'Forbidden', message: 'texto del servidor', code: 'USAGE_POLICY_ACCEPTANCE_REQUIRED' });
+  return okResponse(config, null, 204);
+};
+const call403 = (url = PROTECTED_URL) => act(async () => { await httpClient.get(url).catch(() => undefined); });
+const holdUntil = () => { let release: () => void = () => {}; const hold = new Promise<void>(resolve => { release = resolve; }); return { hold, release }; };
+const docentePortal = gated(<AuthGuard allowedRoles={['DOCENTE']}><Portal /></AuthGuard>);
+
+test('httpClient: 403 con USAGE_POLICY_ACCEPTANCE_REQUIRED despacha el evento sin el message; sin código, otro código o PASSWORD_CHANGE_REQUIRED no lo despachan', async () => {
+  let reply: { code?: string } = {};
+  const token = jwt('DOCENTE');
+  await withAuth({ stored: { token, role: 'DOCENTE' }, adapter: async c => { if (c.url !== '/v1/x') return okResponse(c, STATUS_ACCEPTED); throw httpError(c, 403, { error: 'Forbidden', message: 'secreto', ...reply }); } }, async () => {
+    const events: Event[] = [];
+    const listener = (event: Event) => { events.push(event); };
+    window.addEventListener(USAGE_POLICY_REQUIRED_EVENT, listener);
+    try {
+      reply = { code: 'USAGE_POLICY_ACCEPTANCE_REQUIRED' };
+      await httpClient.get('/v1/x').catch(() => undefined);
+      assert.equal(events.length, 1);
+      // SECURITY: el detalle lleva solo la huella del token, nunca el token ni el message.
+      assert.deepEqual((events[0] as CustomEvent).detail, { tokenHash: sha256Hex(token) });
+      assert.doesNotMatch(JSON.stringify((events[0] as CustomEvent).detail), /secreto/);
+      for (const other of [{}, { code: 'OTRO' }, { code: 'PASSWORD_CHANGE_REQUIRED' }]) {
+        reply = other;
+        await httpClient.get('/v1/x').catch(() => undefined);
+      }
+      assert.equal(events.length, 1);
+    } finally {
+      window.removeEventListener(USAGE_POLICY_REQUIRED_EVENT, listener);
+    }
+  });
+});
+
+test('usagePolicyService.getStatus: GET a la ruta del estado y validación estricta del cuerpo', async () => {
+  assert.equal(USAGE_POLICY_STATUS_PATH, '/v1/me/usage-policy');
+  const server = policyServer(STATUS_PENDING);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, adapter: serverAdapter(server) }, async r => {
+    const before = r.policyRequests.length;
+    assert.deepEqual(await usagePolicyService.getStatus(), STATUS_PENDING);
+    assert.deepEqual(await usagePolicyService.getStatus({ signal: new AbortController().signal }), STATUS_PENDING);
+    assert.deepEqual(r.policyRequests.slice(before).map(q => [q.method, q.url]), [['GET', '/v1/me/usage-policy'], ['GET', '/v1/me/usage-policy']]);
+    server.status = STATUS_ACCEPTED;
+    assert.equal((await usagePolicyService.getStatus()).acceptedAt, '2026-12-08T15:00:00Z');
+    for (const invalid of [null, 'texto', {}, { currentVersion: '', accepted: false, acceptedAt: null }, { currentVersion: 'x'.repeat(65), accepted: false, acceptedAt: null },
+      { currentVersion: 1, accepted: false, acceptedAt: null }, { currentVersion: 'v1', accepted: 'no', acceptedAt: null }, { currentVersion: 'v1', accepted: true, acceptedAt: 5 },
+      { currentVersion: 'v1', accepted: true }]) {
+      server.status = invalid;
+      await assert.rejects(usagePolicyService.getStatus(), /Respuesta inválida/, JSON.stringify(invalid));
+    }
+  });
+});
+
+test('rehidratación: accepted=false sin pendiente guardado deja el pendiente con la versión vigente, lo persiste y redirige', async () => {
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(policyServer(STATUS_PENDING)) }, async r => {
+    assert.equal(r.policyRequests.length, 1);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+    assert.deepEqual(JSON.parse(r.storage.getItem(USAGE_POLICY_STORAGE_KEY)!), { subHash: sha256Hex(SUB), version: 'v-test' });
+    assert.equal(shown(r.renderer, 'contenido-del-portal'), false);
+    assert.ok(r.navigations.length > 0 && r.navigations.every(h => h === USAGE_POLICY_ROUTE), r.navigations.join(','));
+    assert.equal(r.session().usagePolicyChecking, false);
+  });
+});
+
+test('rehidratación: accepted=true con pendiente guardado lo limpia (memoria y almacenamiento) y deja ver el portal', async () => {
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, extraStorage: pending('v-test'), pathname: '/docente', page: docentePortal, adapter: serverAdapter(policyServer(STATUS_ACCEPTED)) }, async r => {
+    assert.equal(r.session().usagePolicyPending, null);
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY), null);
+    assert.ok(shown(r.renderer, 'contenido-del-portal'));
+  });
+});
+
+test('rehidratación: red, 500, 503, 403 sin código y cuerpo inválido conservan lo guardado (con o sin pendiente)', async () => {
+  for (const failure of ['network', 500, 503, 403] as const) {
+    const server = policyServer(); server.failure = failure;
+    await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, extraStorage: pending('v-test'), pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+      assert.equal(r.policyRequests.length, 1, String(failure));
+      assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' }, String(failure));
+      assert.deepEqual(JSON.parse(r.storage.getItem(USAGE_POLICY_STORAGE_KEY)!), { subHash: sha256Hex(SUB), version: 'v-test' });
+      assert.equal(r.session().usagePolicyChecking, false);
+    });
+    await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+      assert.equal(r.session().usagePolicyPending, null, `${failure} sin guardado`);
+      assert.ok(shown(r.renderer, 'contenido-del-portal'), `${failure}: usa el respaldo y deja pasar`);
+    });
+  }
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, extraStorage: pending('v-test'), pathname: '/docente', adapter: serverAdapter(policyServer({ currentVersion: 5, accepted: 'sí' })) }, async r => {
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+    assert.ok(r.storage.getItem(USAGE_POLICY_STORAGE_KEY));
+  });
+});
+
+test('rehidratación: apoderado y alumno no consultan el estado', async () => {
+  for (const [role, path] of [['APODERADO', '/padre'], ['ESTUDIANTE', '/alumno']] as const) {
+    await withAuth({ stored: { token: jwt(role), role }, pathname: path, adapter: serverAdapter(policyServer(STATUS_PENDING)) }, async r => {
+      assert.equal(r.policyRequests.length, 0, role);
+      assert.equal(r.session().usagePolicyPending, null);
+      assert.equal(r.session().usagePolicyChecking, false);
+    });
+  }
+});
+
+test('rehidratación: con la contraseña pendiente no hay GET; con el token nuevo del cambio sí', async () => {
+  await withAuth({
+    stored: { token: jwt('DOCENTE', { passwordChangeRequired: true }), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(policyServer(STATUS_PENDING)),
+  }, async r => {
+    assert.equal(r.policyRequests.length, 0);
+    assert.equal(r.session().usagePolicyChecking, false);
+    await act(async () => { r.session().login(jwt('DOCENTE', { passwordChangeRequired: false, salt: 'nuevo' }), 'DOCENTE', false); });
+    await tick(r);
+    assert.equal(r.policyRequests.length, 1);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+  });
+});
+
+test('el login con el estado de la política conocido no consulta el GET', async () => {
+  await withAuth({ pathname: '/login/security/administrador', adapter: serverAdapter(policyServer(STATUS_PENDING)) }, async r => {
+    await act(async () => { r.session().login(jwt('DOCENTE'), 'DOCENTE', false, { required: false, version: 'v1' }); });
+    await tick(r);
+    assert.equal(r.policyRequests.length, 0);
+    assert.equal(r.session().usagePolicyChecking, false);
+  });
+});
+
+test('evento: el 403 del servidor deja al personal pendiente, consulta la versión vigente y lo redirige a /politica-de-uso', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+    assert.ok(shown(r.renderer, 'contenido-del-portal'));
+    assert.deepEqual(r.navigations, []);
+    server.status = STATUS_PENDING;
+    await call403();
+    await tick(r);
+    assert.equal(r.policyRequests.length, 2);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY) !== null, true);
+    assert.equal(shown(r.renderer, 'contenido-del-portal'), false);
+    assert.ok(r.navigations.length > 0 && r.navigations.every(h => h === USAGE_POLICY_ROUTE), r.navigations.join(','));
+  });
+});
+
+test('evento: apoderado y alumno lo ignoran', async () => {
+  for (const [role, path] of [['APODERADO', '/padre'], ['ESTUDIANTE', '/alumno']] as const) {
+    await withAuth({ stored: { token: jwt(role), role }, pathname: path, adapter: serverAdapter(policyServer(STATUS_PENDING)) }, async r => {
+      await call403();
+      await tick(r);
+      assert.equal(r.policyRequests.length, 0, role);
+      assert.equal(r.session().usagePolicyPending, null);
+      assert.deepEqual(r.navigations, []);
+    });
+  }
+});
+
+test('evento: se ignora con un cierre de sesión voluntario en curso', async () => {
+  const { hold, release } = holdUntil();
+  const logoutToken = jwt('DOCENTE');
+  await withAuth({
+    stored: { token: logoutToken, role: 'DOCENTE' }, pathname: '/docente',
+    adapter: async c => { if (c.url === '/v1/auth/logout') { await hold; return okResponse(c, null, 204); } return serverAdapter(policyServer(STATUS_ACCEPTED))(c); },
+  }, async r => {
+    const before = r.policyRequests.length;
+    await act(async () => { r.session().logout(); });
+    await act(async () => { window.dispatchEvent(new CustomEvent(USAGE_POLICY_REQUIRED_EVENT, { detail: { tokenHash: sha256Hex(logoutToken) } })); });
+    assert.equal(r.policyRequests.length, before);
+    assert.equal(r.session().usagePolicyPending, null);
+    release();
+    await tick(r);
+  });
+});
+
+test('evento: estando en /politica-de-uso no hay otra redirección', async () => {
+  const server = policyServer(STATUS_PENDING);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, extraStorage: pending(), pathname: USAGE_POLICY_ROUTE, page: policyPage(), adapter: serverAdapter(server) }, async r => {
+    await call403();
+    await tick(r);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+    assert.deepEqual(r.navigations, []);
+    assert.ok(shown(r.renderer, 'Documento de prueba'));
+  });
+});
+
+test('evento: con la contraseña pendiente gana /cambiar-contrasena y no se consulta la política', async () => {
+  await withAuth({
+    stored: { token: jwt('DOCENTE', { passwordChangeRequired: true }), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(policyServer(STATUS_PENDING)),
+  }, async r => {
+    await call403();
+    await tick(r);
+    assert.equal(r.policyRequests.length, 0);
+    assert.ok(r.navigations.length > 0 && r.navigations.every(h => h === '/cambiar-contrasena'), r.navigations.join(','));
+  });
+});
+
+test('evento: tres 403 simultáneos producen un solo GET', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+    const before = r.policyRequests.length;
+    const { hold, release } = holdUntil();
+    server.hold = hold; server.status = STATUS_PENDING;
+    await act(async () => { await Promise.all([1, 2, 3].map(() => httpClient.get(PROTECTED_URL).catch(() => undefined))); });
+    assert.equal(r.policyRequests.length - before, 1);
+    release();
+    await tick(r);
+    assert.equal(r.policyRequests.length - before, 1);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+  });
+});
+
+test('carrera: logout con el GET en vuelo descarta la respuesta tardía', async () => {
+  const server = policyServer(STATUS_PENDING);
+  const { hold, release } = holdUntil();
+  server.hold = hold;
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', adapter: serverAdapter(server) }, async r => {
+    assert.equal(r.policyRequests.length, 1);
+    await act(async () => { r.session().logout(); });
+    release();
+    await tick(r);
+    assert.equal(r.session().usagePolicyPending, null);
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY), null);
+    assert.equal(r.session().status, 'unauthenticated');
+  });
+});
+
+test('carrera: si otra pestaña cambia el token con el GET en vuelo, la respuesta vieja se descarta', async () => {
+  const server = policyServer(STATUS_PENDING);
+  const { hold, release } = holdUntil();
+  server.hold = hold;
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', adapter: serverAdapter(server) }, async r => {
+    const newToken = jwt('DOCENTE', { salt: 'otra-pestana' });
+    await act(async () => { r.session().login(newToken, 'DOCENTE', false, { required: false, version: 'v-test' }); });
+    release();
+    await tick(r);
+    assert.equal(r.session().usagePolicyPending, null);
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY), null);
+    assert.equal(r.storage.getItem('token'), newToken);
+  });
+  // Mismo caso sin pasar por login(): el token del almacenamiento cambia por debajo.
+  const second = policyServer(STATUS_PENDING);
+  const gate = holdUntil();
+  second.hold = gate.hold;
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', adapter: serverAdapter(second) }, async r => {
+    r.storage.setItem('token', jwt('DOCENTE', { salt: 'distinto' }));
+    gate.release();
+    await tick(r);
+    assert.equal(r.session().usagePolicyPending, null);
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY), null);
+  });
+});
+
+test('D1: el personal sin pendiente guardado ve el cargador hasta la primera respuesta del GET', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  const { hold, release } = holdUntil();
+  server.hold = hold;
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: <CountingGate />, adapter: serverAdapter(server) }, async r => {
+    assert.equal(r.session().usagePolicyChecking, true);
+    assert.equal(shown(r.renderer, 'contenido-del-portal'), false);
+    assert.equal(portalRenders.length, 0, 'el portal no se montó ni un instante');
+    release();
+    await tick(r);
+    assert.equal(r.session().usagePolicyChecking, false);
+    assert.ok(shown(r.renderer, 'contenido-del-portal'));
+  });
+});
+function CountingGate() { return gated(<AuthGuard allowedRoles={['DOCENTE']}><CountingPortal /></AuthGuard>); }
+
+test('D1: si el GET no responde, a los API_TIMEOUT se usa el respaldo del almacenamiento', async () => {
+  portalRenders.length = 0;
+  const server = policyServer(STATUS_ACCEPTED);
+  server.hold = new Promise<void>(() => {}); // nunca responde
+  mock.timers.enable({ apis: ['setTimeout'] });
+  const pump = setInterval(() => mock.timers.tick(50), 1);
+  try {
+    await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: <CountingGate />, adapter: serverAdapter(server) }, async r => {
+      assert.equal(r.session().usagePolicyChecking, true);
+      await act(async () => { mock.timers.tick(API_TIMEOUT); });
+      await tick(r);
+      assert.equal(r.session().usagePolicyChecking, false, `el tope de ${API_TIMEOUT} ms libera la espera`);
+      assert.ok(shown(r.renderer, 'contenido-del-portal'));
+    });
+  } finally {
+    clearInterval(pump);
+    mock.timers.reset();
+  }
+});
+
+test('D2: con el pendiente sin versión la pantalla ofrece «Reintentar», que vuelve a consultar el GET', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: USAGE_POLICY_ROUTE, page: policyPage(), adapter: serverAdapter(server) }, async r => {
+    server.failure = 503;
+    await call403();
+    await tick(r);
+    assert.deepEqual(r.session().usagePolicyPending, { version: '' });
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY), null, 'una versión vacía no se persiste');
+    assert.match(text(alerts(r.renderer)[0]), /No se pudo consultar la política de uso vigente/);
+    assert.equal(shown(r.renderer, 'No se pudo mostrar la política de uso vigente'), false, 'no es el error bloqueante de versión sin texto');
+    assert.equal(r.renderer.root.findAllByType('form').length, 0);
+    const before = r.policyRequests.length;
+    server.failure = null; server.status = STATUS_PENDING;
+    await act(async () => { buttonLabeled(r.renderer, 'Reintentar')!.props.onClick(); });
+    await tick(r);
+    assert.equal(r.policyRequests.length - before, 1);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+    assert.equal(r.renderer.root.findAllByType('form').length, 1);
+    assert.ok(shown(r.renderer, 'Documento de prueba'));
+  });
+});
+
+// ── FRONT #224: correcciones de revisión y seguridad ─────────────────────
+
+/** JWT del personal sin `sub`. */
+function jwtWithoutSub(role: BackendRole): string {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
+  return `${encode({ alg: 'HS256' })}.${encode({ role, exp: Math.floor(Date.now() / 1000) + 3600 })}.firma`;
+}
+
+test('JWT del personal sin sub: no hay GET y el cargador se libera con el respaldo (sin quedar en blanco)', async () => {
+  const server = policyServer(STATUS_PENDING);
+  await withAuth({ stored: { token: jwtWithoutSub('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+    await tick(r);
+    assert.equal(r.policyRequests.length, 0);
+    assert.equal(r.session().status, 'authenticated');
+    assert.equal(r.session().usagePolicyChecking, false);
+    assert.ok(shown(r.renderer, 'contenido-del-portal'));
+  });
+});
+
+test('R6: con el 403 y el GET en vuelo la pantalla muestra el cargador, no el aviso; el aviso aparece solo tras el fallo', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: USAGE_POLICY_ROUTE, extraStorage: {}, page: policyPage(), adapter: serverAdapter(server) }, async r => {
+    // Sin pendiente la pantalla redirige al portal; se parte de una sesión con la política ya aceptada y se fuerza el 403.
+    const { hold, release } = holdUntil();
+    server.hold = hold; server.failure = 503;
+    await call403();
+    assert.deepEqual(r.session().usagePolicyPending, { version: '' });
+    assert.equal(r.session().usagePolicyFetching, true);
+    assert.equal(alerts(r.renderer).length, 0, 'sin aviso mientras la consulta sigue en vuelo');
+    assert.equal(buttonLabeled(r.renderer, 'Reintentar'), undefined);
+    release();
+    await tick(r);
+    assert.equal(r.session().usagePolicyFetching, false);
+    assert.match(text(alerts(r.renderer)[0]), /No se pudo consultar la política de uso vigente/);
+    assert.ok(buttonLabeled(r.renderer, 'Reintentar'));
+  });
+});
+
+test('«Reintentar» se deshabilita con «Consultando…» y aria-busy mientras la consulta está en vuelo', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: USAGE_POLICY_ROUTE, page: policyPage(), adapter: serverAdapter(server) }, async r => {
+    server.failure = 503;
+    await call403();
+    await tick(r);
+    const button = buttonLabeled(r.renderer, 'Reintentar')!;
+    assert.equal(button.props.disabled, false);
+    const { hold, release } = holdUntil();
+    server.hold = hold;
+    await act(async () => { button.props.onClick(); });
+    const busy = buttonLabeled(r.renderer, 'Consultando…')!;
+    assert.ok(busy);
+    assert.equal(busy.props.disabled, true);
+    assert.equal(busy.props['aria-busy'], true);
+    server.failure = null; server.status = STATUS_PENDING;
+    release();
+    await tick(r);
+    assert.equal(buttonLabeled(r.renderer, 'Consultando…'), undefined);
+    assert.deepEqual(r.session().usagePolicyPending, { version: 'v-test' });
+  });
+});
+
+test('M1: el pendiente sin versión sobrevive a validateSession y al evento storage mientras el token no cambie', async () => {
+  const server = policyServer(STATUS_ACCEPTED);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+    server.failure = 503;
+    await call403();
+    await tick(r);
+    assert.deepEqual(r.session().usagePolicyPending, { version: '' });
+    await act(async () => { r.session().validateSession(); });
+    assert.deepEqual(r.session().usagePolicyPending, { version: '' });
+    await act(async () => { window.dispatchEvent(Object.assign(new Event('storage'), { key: USAGE_POLICY_STORAGE_KEY })); });
+    assert.deepEqual(r.session().usagePolicyPending, { version: '' });
+    assert.equal(shown(r.renderer, 'contenido-del-portal'), false);
+    // Con otro token (otra sesión) el pendiente vacío no se hereda.
+    r.storage.setItem('token', jwt('DOCENTE', { salt: 'otra' }));
+    await act(async () => { r.session().validateSession(); });
+    assert.equal(r.session().usagePolicyPending, null);
+  });
+});
+
+test('B1: aceptar aborta el GET en vuelo; su accepted=false tardío no reimpone el pendiente', async () => {
+  const server = policyServer(STATUS_PENDING);
+  const { hold, release } = holdUntil();
+  server.hold = hold;
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, extraStorage: pending('v-test'), pathname: '/docente', adapter: serverAdapter(server) }, async r => {
+    assert.equal(r.policyRequests.length, 1);
+    await act(async () => { r.session().completeUsagePolicy?.(); });
+    release();
+    await tick(r);
+    assert.equal(r.session().usagePolicyPending, null);
+    assert.equal(r.storage.getItem(USAGE_POLICY_STORAGE_KEY), null);
+    assert.equal(r.session().usagePolicyChecking, false, 'tras aceptar no queda el cargador');
+  });
+});
+
+test('B2: un 403 tardío de otra cuenta (huella de otro token) se descarta', async () => {
+  const server = policyServer(STATUS_PENDING);
+  await withAuth({ stored: { token: jwt('DOCENTE'), role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(server) }, async r => {
+    const before = r.policyRequests.length;
+    server.status = STATUS_PENDING;
+    await act(async () => {
+      for (const detail of [{ tokenHash: sha256Hex('otro-token') }, {}, null]) window.dispatchEvent(new CustomEvent(USAGE_POLICY_REQUIRED_EVENT, { detail }));
+    });
+    await tick(r);
+    assert.equal(r.policyRequests.length, before);
+  });
+  // Con la huella del token vigente sí actúa.
+  const token = jwt('DOCENTE');
+  await withAuth({ stored: { token, role: 'DOCENTE' }, pathname: '/docente', page: docentePortal, adapter: serverAdapter(policyServer(STATUS_ACCEPTED)) }, async r => {
+    const before = r.policyRequests.length;
+    await act(async () => { window.dispatchEvent(new CustomEvent(USAGE_POLICY_REQUIRED_EVENT, { detail: { tokenHash: sha256Hex(token) } })); });
+    await tick(r);
+    assert.equal(r.policyRequests.length - before, 1);
   });
 });

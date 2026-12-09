@@ -8,6 +8,7 @@ import { AlertasSeguridad } from '../feature/admin/vistas/(sistema)/auditoria/Al
 import { AuthContext } from '../src/contexts/AuthContext';
 import httpClient from '../src/services/httpClient';
 import { createMockAdapter } from '../src/mocks/http/mockAdapter';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore, type MockStore } from '../src/mocks/http/fixtures/shared';
 import { createMockToken } from '../src/mocks/http/mockAuth';
 import {
@@ -169,14 +170,14 @@ test('service: mensajes por estado y nunca el message del backend', async () => 
 
 // ---------- Mock del backend ----------
 
-function mockBackend(store: MockStore = createMockStore()) {
+function mockBackend(store: MockStore = withUsagePolicyAccepted(createMockStore())) {
   const mock = createMockAdapter({ latencyMs: 0, store });
   const token = createMockToken('admin@demo.local', 'ADMINISTRADOR');
   return (config: InternalAxiosRequestConfig) => mock({ ...config, headers: AxiosHeaders.from(config.headers).set('Authorization', `Bearer ${token}`) });
 }
 
 test('mock: lista ordenada por fecha, filtros, validaciones y revisión con 400, 404 y 409', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   await withAdapter(mockBackend(store), async () => {
     const all = await securityAlertsService.list({});
     assert.deepEqual(all.content.map(a => a.id), [6, 5, 4, 3, 2, 1]);
@@ -277,7 +278,7 @@ test('las pestañas se manejan con el teclado (flechas, Inicio y Fin)', async ()
 });
 
 test('el motivo de una revisión se muestra como texto, nunca como HTML', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   const payload = '<img src=x onerror=alert(1)><script>alert(1)</script>';
   store.securityAlerts.find(a => a.id === 4)!.reviewReason = payload;
   await mount(<AlertasSeguridad />, 'ADMINISTRADOR', mockBackend(store), async view => {

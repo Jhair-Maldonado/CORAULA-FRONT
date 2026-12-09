@@ -8,6 +8,7 @@ import VistaNotificaciones from '../feature/padre/vistas/avisos/vistaNotificacio
 import { AuthContext } from '../src/contexts/AuthContext';
 import httpClient from '../src/services/httpClient';
 import { createMockAdapter } from '../src/mocks/http/mockAdapter';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore } from '../src/mocks/http/fixtures/shared';
 import { mockNotificationId } from '../src/mocks/http/fixtures/notifications';
 import { createMockToken, MOCK_USERS } from '../src/mocks/http/mockAuth';
@@ -41,7 +42,7 @@ async function mount(node: React.ReactNode, role: BackendRole | null, override?:
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: () => null } });
   const originalAdapter = httpClient.defaults.adapter;
   const calls: InternalAxiosRequestConfig[] = [];
-  const mock = createMockAdapter({ latencyMs: 0, store: createMockStore() });
+  const mock = createMockAdapter({ latencyMs: 0, store: withUsagePolicyAccepted(createMockStore()) });
   const token = role ? createMockToken(EMAIL[role], role) : null;
   httpClient.defaults.adapter = async config => {
     calls.push(config);

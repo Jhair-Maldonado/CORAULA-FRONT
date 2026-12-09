@@ -134,7 +134,7 @@ export default function CambioContrasena() {
       setCurrentPassword('');
       setNewPassword('');
       setConfirmPassword('');
-      // El cambio de contraseña conserva el pendiente de la política que dejó el login (su respuesta no lo describe).
+      // El cambio de contraseña conserva el pendiente que dejó el login; con el token nuevo, AuthContext lo confirma con GET /v1/me/usage-policy (BACK #203).
       router.replace(postLoginPath(response.role, stillRequired, authContext.usagePolicyPending != null));
     } catch (error) {
       setErrorMsg(passwordChangeErrorMessage(error));

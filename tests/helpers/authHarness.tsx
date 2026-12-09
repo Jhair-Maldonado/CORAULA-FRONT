@@ -41,7 +41,10 @@ export interface AuthRun {
   /** Argumentos de cada `window.location.replace`. */
   replaced: string[];
   navigations: string[];
+  /** Peticiones del arnés, sin la consulta de rehidratación de la política (va en `policyRequests`). */
   requests: RecordedRequest[];
+  /** GET /v1/me/usage-policy que AuthProvider lanza al rehidratar la política del personal (FRONT #224). */
+  policyRequests: RecordedRequest[];
   session: () => Session;
   settle: () => Promise<void>;
 }
@@ -73,16 +76,18 @@ export async function withAuth(options: AuthHarnessOptions, run: (run: AuthRun) 
 
   const navigations: string[] = [];
   const requests: RecordedRequest[] = [];
+  const policyRequests: RecordedRequest[] = [];
   const router: AppRouterInstance = {
     back() {}, forward() {}, refresh() {}, prefetch() {}, bfcacheId: 'auth-harness',
     push: href => { navigations.push(href); }, replace: href => { navigations.push(href); },
   };
   const originalAdapter = httpClient.defaults.adapter;
   httpClient.defaults.adapter = async config => {
-    requests.push({
+    const recorded: RecordedRequest = {
       method: String(config.method).toUpperCase(), url: String(config.url),
       authorization: (config.headers?.Authorization as string | undefined) ?? null, storedTokenAtRequest: storage.getItem('token'),
-    });
+    };
+    (recorded.method === 'GET' && recorded.url === '/v1/me/usage-policy' ? policyRequests : requests).push(recorded);
     if (options.adapter) return options.adapter(config);
     return okResponse(config, null, 204);
   };
@@ -107,7 +112,7 @@ export async function withAuth(options: AuthHarnessOptions, run: (run: AuthRun) 
     });
     const settle = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); }); };
     await settle();
-    await run({ renderer: renderer!, storage, sessionStore, replaced, navigations, requests, session: () => captured.session!, settle });
+    await run({ renderer: renderer!, storage, sessionStore, replaced, navigations, requests, policyRequests, session: () => captured.session!, settle });
   } finally {
     if (renderer) await act(async () => { renderer!.unmount(); });
     console.error = originalError;

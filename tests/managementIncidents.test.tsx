@@ -7,6 +7,7 @@ import VistaBandejaIncidencias from '../feature/admin/vistas/(administrativo)/in
 import { AuthContext } from '../src/contexts/AuthContext';
 import httpClient from '../src/services/httpClient';
 import { createMockAdapter } from '../src/mocks/http/mockAdapter';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore, type MockStore } from '../src/mocks/http/fixtures/shared';
 import { createMockToken } from '../src/mocks/http/mockAuth';
 import {
@@ -152,7 +153,7 @@ test('service: mensajes por estado y nunca el message del backend', () => {
 
 // ---------- Mock del backend ----------
 
-function mockBackend(store: MockStore = createMockStore()) {
+function mockBackend(store: MockStore = withUsagePolicyAccepted(createMockStore())) {
   const mock = createMockAdapter({ latencyMs: 0, store });
   const token = createMockToken('admin@demo.local', 'ADMINISTRADOR');
   return (config: InternalAxiosRequestConfig) => mock({ ...config, headers: AxiosHeaders.from(config.headers).set('Authorization', `Bearer ${token}`) });
@@ -287,7 +288,7 @@ test('filtros: rango invertido muestra el error accesible y no consulta', async 
 });
 
 test('sin incidencias ni filtros muestra el vacío general', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   store.incidents = [];
   await mount(<VistaBandejaIncidencias />, 'ADMINISTRADOR', mockBackend(store), async view => {
     assert.ok(view.text().includes('No hay incidencias registradas.'));

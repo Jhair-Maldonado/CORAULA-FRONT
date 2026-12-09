@@ -7,6 +7,7 @@ import VistaSupervisionMensajeria from '../feature/admin/vistas/(sistema)/mensaj
 import { AuthContext } from '../src/contexts/AuthContext';
 import httpClient from '../src/services/httpClient';
 import { createMockAdapter } from '../src/mocks/http/mockAdapter';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore, type MockStore } from '../src/mocks/http/fixtures/shared';
 import { createMockToken } from '../src/mocks/http/mockAuth';
 import { FORBIDDEN_ACTION_MESSAGE } from '../src/config/permissions';
@@ -53,7 +54,7 @@ interface View {
 interface MountOptions { role?: Auth['role']; store?: MockStore; wrap?: (inner: Handler) => Handler; focusLog?: string[] }
 
 async function mount(options: MountOptions, run: (view: View) => Promise<void>) {
-  const { role = 'ADMINISTRADOR', store = createMockStore(), wrap, focusLog } = options;
+  const { role = 'ADMINISTRADOR', store = withUsagePolicyAccepted(createMockStore()), wrap, focusLog } = options;
   const globals = ['self', 'document', 'HTMLElement'].map(name => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   const doc = { activeElement: null as unknown, body: { style: { overflow: '' } }, getElementById: () => null };
   class Element { focus() { doc.activeElement = this; } querySelectorAll() { return []; } }
@@ -159,7 +160,7 @@ test('403 muestra el aviso de permiso sin botón Reintentar', async () => {
 });
 
 test('lista vacía por filtro: textos propios de cada filtro', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   store.messaging.reports.length = 0;
   await mount({ store }, async view => {
     assert.ok(view.text().includes('No hay reportes abiertos.'));
@@ -300,7 +301,7 @@ test('resolver la alerta de mensaje reportado llama a alerts/{id}/resolve (no a 
 });
 
 test('resolver una alerta huérfana (409 ALERT_REPORT_NOT_AVAILABLE): mensaje claro, modal abierto y la lista se recarga', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   const orphan = store.messaging.alerts.find(a => a.type === 'MESSAGE_REPORTED' && a.reportId === null)!;
   let stale = true;
   // La primera lista llega desactualizada (la huérfana aparece con vínculos): así el botón existe y el backend responde 409.
@@ -414,7 +415,7 @@ function crowd(store: MockStore, count: number): void {
 }
 
 test('Cargar anteriores reenvía el mismo motivo, avisa que cada página se audita y encuentra el mensaje reportado', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   crowd(store, 60);
   await mount({ store }, async view => {
     await view.click('Leer conversación supervisada');
@@ -505,7 +506,7 @@ test('supervisión: mientras la lectura está en curso no se cierra (X, Cancelar
 });
 
 test('supervisión: el foco pasa al título al aparecer el hilo y «Cargar anteriores» deshabilitado no lo suelta', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   crowd(store, 60);
   const focusLog: string[] = [];
   let release!: () => void;
@@ -531,7 +532,7 @@ test('supervisión: el foco pasa al título al aparecer el hilo y «Cargar anter
 });
 
 test('alerta MESSAGE_REPORTED huérfana y resuelta no rompe la página; la abierta huérfana no ofrece resolver y avisa', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   const base = store.messaging.alerts.find(a => a.type === 'MESSAGE_REPORTED' && a.status === 'RESOLVED')!;
   store.messaging.alerts.push({ ...base, id: store.messaging.nextId(), conversationId: null, messageId: null, reportId: null, detail: 'Alerta huérfana resuelta' });
   store.messaging.alerts.push({ ...base, id: store.messaging.nextId(), conversationId: null, messageId: null, reportId: null, status: 'OPEN', detail: 'Alerta huérfana abierta',
@@ -566,7 +567,7 @@ test('términos: sin letra ni número se rechaza en pantalla y no hay petición'
 });
 
 test('al resolver la última fila de una página posterior se retrocede a la última página existente', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   const open = store.messaging.reports.find(r => r.status === 'OPEN')!;
   for (let i = 0; i < 20; i += 1) store.messaging.reports.push({ ...open, id: store.messaging.nextId() });
   await mount({ store }, async view => {
@@ -631,7 +632,7 @@ test('alerta de término bloqueado con conversación permite supervisar sin resa
 });
 
 test('los bloqueos del filtro y los reportes de mensajería (#187) alimentan las bandejas del mock', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   const alertsBefore = store.messaging.alerts.length;
   await mount({ store }, async view => {
     // Un envío bloqueado y un reporte hechos por la mensajería de usuarios crean alertas visibles aquí.

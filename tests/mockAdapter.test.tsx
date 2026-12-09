@@ -10,6 +10,7 @@ import { jwtDecode } from 'jwt-decode';
 import httpClient, { MOCK_ADAPTER_MARK } from '../src/services/httpClient';
 import { createMockAdapter } from '../src/mocks/http/mockAdapter';
 import { createMockStore } from '../src/mocks/http/fixtures/shared';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { authService } from '../src/services/authService';
 import { getHijos } from '../src/services/padres/padreService';
 import { getGuardianAttendance } from '../src/services/padres/guardianAttendanceService';
@@ -50,7 +51,9 @@ const NOW = new Date('2026-11-02T15:00:00Z'); // lunes 2 de noviembre de 2026, 1
 function client(adapter: AxiosAdapter) {
   return axios.create({ baseURL: 'http://localhost:8080/api', adapter });
 }
-const fresh = (warn: (m: string) => void = () => {}) => createMockAdapter({ latencyMs: 0, store: createMockStore(() => NOW), warn });
+const fresh = (warn: (m: string) => void = () => {}) => createMockAdapter({ latencyMs: 0, store: withUsagePolicyAccepted(createMockStore(() => NOW)), warn });
+/** Personal sin aceptación (BACK #203: 403 USAGE_POLICY_ACCEPTANCE_REQUIRED hasta aceptar). Solo para las pruebas de la política. */
+const freshPending = () => createMockAdapter({ latencyMs: 0, store: createMockStore(() => NOW), warn: () => {} });
 
 async function status(promise: Promise<unknown>): Promise<number> {
   try { await promise; return 200; } catch (error) { assert.ok(isAxiosError(error)); return error.response?.status ?? 0; }
@@ -635,7 +638,7 @@ test('horario: crear, mover y borrar bloques; choques de sección, docente y aul
 
 /** Cliente con sesión y un store propio, para ajustar el estado inicial antes de probar. */
 async function sessionWithStore(email: string, adjust: (store: ReturnType<typeof createMockStore>) => void = () => {}) {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   adjust(store);
   const api = client(createMockAdapter({ latencyMs: 0, store, warn: () => {} }));
   return { api, store, auth: { headers: { Authorization: `Bearer ${(await loginAs(api, email)).token}` } } };
@@ -904,7 +907,7 @@ test('roles: las incidencias de gestión responden 403 a DIRECTIVO y DOCENTE y 2
 
 // FRONT #200: política de uso del personal en el mock.
 test('política de uso: el login del personal la pide hasta aceptarla; apoderado y alumno nunca', async () => {
-  const api = client(fresh());
+  const api = client(freshPending());
   const login = async (email: string) => (await loginAs(api, email)) as Awaited<ReturnType<typeof loginAs>> & { usagePolicyAcceptanceRequired: boolean; usagePolicyVersion: string };
   for (const email of ['admin@demo.local', 'secretaria@demo.local', 'docente@demo.local']) {
     const data = await login(email);
@@ -919,7 +922,7 @@ test('política de uso: el login del personal la pide hasta aceptarla; apoderado
 });
 
 test('política de uso: POST idempotente que conserva acceptedAt, 400, 409 con code y 403 para AP y ES', async () => {
-  const api = client(fresh());
+  const api = client(freshPending());
   const auth = async (email: string) => ({ headers: { Authorization: `Bearer ${(await loginAs(api, email)).token}` } });
   const docente = await auth('docente@demo.local');
   const first = await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, docente);
@@ -954,10 +957,61 @@ test('política de uso: POST idempotente que conserva acceptedAt, 400, 409 con c
   assert.equal(await status(api.post('/v1/me/usage-policy/acceptance', { version: 'v1' })), 401);
 });
 
-test('política de uso: el cambio de contraseña responde la política en false y sin versión', async () => {
-  const api = client(fresh());
+test('política de uso: el cambio de contraseña responde el estado real de la política (BACK #203)', async () => {
+  const api = client(freshPending());
   const { token } = await loginAs(api, 'docente@demo.local');
-  const { data } = await api.post('/v1/auth/change-password', { currentPassword: 'x', newPassword: 'synthetic-new-password-2026' }, { headers: { Authorization: `Bearer ${token}` } });
-  assert.equal(data.usagePolicyAcceptanceRequired, false);
-  assert.equal(data.usagePolicyVersion, null);
+  const auth = { headers: { Authorization: `Bearer ${token}` } };
+  const change = async () => (await api.post('/v1/auth/change-password', { currentPassword: 'x', newPassword: 'synthetic-new-password-2026' }, auth)).data;
+  const pending = await change();
+  assert.equal(pending.usagePolicyAcceptanceRequired, true);
+  assert.equal(pending.usagePolicyVersion, 'v1');
+  await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, auth);
+  const accepted = await change();
+  assert.equal(accepted.usagePolicyAcceptanceRequired, false);
+  assert.equal(accepted.usagePolicyVersion, 'v1');
+  const { data: guardian } = await api.post('/v1/auth/change-password', { currentPassword: 'x', newPassword: 'synthetic-new-password-2026' }, { headers: { Authorization: `Bearer ${(await loginAs(api, 'padre@demo.local')).token}` } });
+  assert.equal(guardian.usagePolicyAcceptanceRequired, false);
+});
+
+test('política de uso: GET informa el estado del personal (false y luego true con acceptedAt); AP y ES reciben 403 sin code', async () => {
+  const api = client(freshPending());
+  const auth = async (email: string) => ({ headers: { Authorization: `Bearer ${(await loginAs(api, email)).token}` } });
+  for (const email of ['admin@demo.local', 'secretaria@demo.local', 'docente@demo.local']) {
+    const headers = await auth(email);
+    const before = (await api.get('/v1/me/usage-policy', headers)).data;
+    assert.deepEqual(before, { currentVersion: 'v1', accepted: false, acceptedAt: null }, email);
+    const { data: posted } = await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, headers);
+    const after = (await api.get('/v1/me/usage-policy', headers)).data;
+    assert.deepEqual(after, { currentVersion: 'v1', accepted: true, acceptedAt: posted.acceptedAt }, email);
+  }
+  for (const email of ['padre@demo.local', 'alumno@demo.local']) {
+    try {
+      await api.get('/v1/me/usage-policy', await auth(email));
+      assert.fail('debía responder 403');
+    } catch (error) {
+      assert.ok(isAxiosError(error));
+      assert.equal(error.response?.status, 403);
+      assert.equal((error.response?.data as { code?: string }).code, undefined);
+    }
+  }
+  assert.equal(await status(api.get('/v1/me/usage-policy')), 401);
+});
+
+test('política de uso: el personal sin aceptación recibe 403 USAGE_POLICY_ACCEPTANCE_REQUIRED salvo en las rutas exentas; apoderado y alumno no se bloquean', async () => {
+  const api = client(freshPending());
+  const docente = { headers: { Authorization: `Bearer ${(await loginAs(api, 'docente@demo.local')).token}` } };
+  const blocked = async (request: Promise<unknown>) => {
+    try { await request; return null; } catch (error) { return isAxiosError(error) ? { status: error.response?.status, code: (error.response?.data as { code?: string }).code } : 'x'; }
+  };
+  assert.deepEqual(await blocked(api.get('/v1/teacher/courses', docente)), { status: 403, code: 'USAGE_POLICY_ACCEPTANCE_REQUIRED' });
+  // Las rutas exentas del backend pasan sin aceptación.
+  assert.equal((await api.get('/v1/me/usage-policy', docente)).status, 200);
+  assert.equal((await api.post('/v1/auth/change-password', { currentPassword: 'x', newPassword: 'synthetic-new-password-2026' }, docente)).status, 200);
+  assert.equal((await api.post('/v1/auth/logout', undefined, docente)).status, 204);
+  // Un rol sin permiso sigue recibiendo el 403 de roles (sin code), no el de la política.
+  assert.deepEqual(await blocked(api.get('/v1/management/incidents', docente)), { status: 403, code: undefined });
+  await api.post('/v1/me/usage-policy/acceptance', { version: 'v1' }, docente);
+  assert.equal(await blocked(api.get('/v1/teacher/courses', docente)), null);
+  const padre = { headers: { Authorization: `Bearer ${(await loginAs(api, 'padre@demo.local')).token}` } };
+  assert.equal(await blocked(api.get('/v1/guardian/students', padre)), null);
 });

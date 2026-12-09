@@ -57,6 +57,9 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
       return;
     }
 
+    // El personal sin pendiente guardado espera el estado real de la política (GET /v1/me/usage-policy) antes de decidir la ruta.
+    if (authContext.usagePolicyChecking) return;
+
     // Después de la contraseña, la aceptación obligatoria de la política de uso (FRONT #200).
     if (authContext.usagePolicyPending) {
       router.replace(USAGE_POLICY_ROUTE);
@@ -88,6 +91,7 @@ export const AuthGuard = ({ children, allowedRoles }: AuthGuardProps) => {
     !authContext.isSessionPhysicallyValid() ||
     authContext.passwordChangeRequired ||
     authContext.usagePolicyPending ||
+    authContext.usagePolicyChecking ||
     !allowedRoles.includes(authContext.role)
   ) {
     return null;

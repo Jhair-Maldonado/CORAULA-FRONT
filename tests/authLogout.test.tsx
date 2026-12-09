@@ -115,7 +115,11 @@ test('un doble clic produce una sola llamada', async () => {
 test('el 401 del propio logout no deja aviso ni dispara la expulsión por sesión revocada', async () => {
   await withAuth({
     stored: stored('DOCENTE'),
-    adapter: async config => { throw httpError(config, 401, { error: 'Unauthorized', message: 'x', code: 'SESSION_REVOKED' }); },
+    // Solo el logout responde 401; la rehidratación de la política (FRONT #224) falla por red y conserva lo guardado.
+    adapter: async config => {
+      if (config.url !== '/v1/auth/logout') throw new Error('sin conexión');
+      throw httpError(config, 401, { error: 'Unauthorized', message: 'x', code: 'SESSION_REVOKED' });
+    },
   }, async h => {
     await act(async () => { h.session().logout(); });
     await h.settle();

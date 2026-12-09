@@ -94,6 +94,8 @@ async function withApp(options: {
   const requests: InternalAxiosRequestConfig[] = [];
   const originalAdapter = httpClient.defaults.adapter;
   httpClient.defaults.adapter = async config => {
+    // La rehidratación de la política (FRONT #224) no es parte del cambio de contraseña: se deja fallar para que conserve lo guardado.
+    if (config.method === 'get' && config.url === '/v1/me/usage-policy') throw new AxiosError('Sin conexión', 'ERR_NETWORK', config);
     requests.push(config);
     if (!options.adapter) throw new Error(`Unexpected request ${config.url}`);
     return options.adapter(config);

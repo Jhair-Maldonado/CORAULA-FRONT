@@ -1,6 +1,14 @@
 import { isAxiosError } from 'axios';
 import httpClient from '@/services/httpClient';
-import type { SaveTeacherAttendanceRequest, TeacherAttendanceResponse } from '@/types/teacherAttendanceApi';
+import type { SaveTeacherAttendanceRequest, TeacherAttendanceMetricsResponse, TeacherAttendanceResponse } from '@/types/teacherAttendanceApi';
+
+/** Parámetros locales no válidos: se lanza antes de tocar la red y se presenta como un 400. */
+export class TeacherAttendanceValidationError extends Error {
+  constructor() {
+    super('Parámetros de asistencia no válidos.');
+    this.name = 'TeacherAttendanceValidationError';
+  }
+}
 
 export const teacherAttendanceService = {
   async getAttendance(sectionCourseId: number, date: string): Promise<TeacherAttendanceResponse> {
@@ -10,7 +18,42 @@ export const teacherAttendanceService = {
     // GET after PUT is the authoritative source of persisted IDs and statuses.
     await httpClient.put<unknown>(`/v1/teacher/courses/${sectionCourseId}/attendance/${scheduleId}`, request, { params: { date } });
   },
+  /**
+   * Métricas de lecturas del lector de una sesión (FRONT #184): `GET /v1/teacher/section-courses/{id}/attendance/metrics?scheduleId=&date=`.
+   * Ojo: la ruta usa `section-courses`, no `courses` como el resto de la asistencia del docente.
+   */
+  async getMetrics(sectionCourseId: number, scheduleId: number, date: string, signal?: AbortSignal): Promise<TeacherAttendanceMetricsResponse> {
+    // SECURITY: los valores se interpolan en la ruta; se validan antes de construir la URL.
+    const positive = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 1;
+    if (!positive(sectionCourseId) || !positive(scheduleId) || typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      throw new TeacherAttendanceValidationError();
+    }
+    return (await httpClient.get<TeacherAttendanceMetricsResponse>(`/v1/teacher/section-courses/${sectionCourseId}/attendance/metrics`, { params: { scheduleId, date }, signal })).data;
+  },
 };
+
+/** Cómo se presenta un error de las métricas: la sesión no está abierta es informativo; lo demás es un error con «Reintentar». */
+export type TeacherAttendanceMetricsFailure = { kind: 'closed' } | { kind: 'error'; message: string };
+
+/**
+ * Clasifica un error de las métricas. 409 ATTENDANCE_SESSION_CLOSED -> «sesión no abierta» (no es un error). 403 se decide por el estado;
+ * 404 y red tienen texto propio. Nunca se usa el `message` del backend.
+ */
+export function teacherAttendanceMetricsFailure(error: unknown): TeacherAttendanceMetricsFailure {
+  if (error instanceof TeacherAttendanceValidationError) return { kind: 'error', message: 'La fecha o la sesión no son válidas para consultar las lecturas.' };
+  if (isAxiosError(error) && error.response) {
+    const { status, data } = error.response;
+    const code = data && typeof data === 'object' ? (data as { code?: unknown }).code : undefined;
+    if (status === 409 && code === 'ATTENDANCE_SESSION_CLOSED') return { kind: 'closed' };
+    if (status === 401) return { kind: 'error', message: 'La sesión ha expirado. Vuelve a iniciar sesión.' };
+    if (status === 403) return { kind: 'error', message: 'No tienes permiso para ver las lecturas de este curso.' };
+    if (status === 404) return { kind: 'error', message: 'La sesión ya no está disponible para tu cuenta.' };
+    if (status === 400) return { kind: 'error', message: 'La fecha o la sesión no son válidas para consultar las lecturas.' };
+  } else if (isAxiosError(error)) {
+    return { kind: 'error', message: 'No se pudo conectar con el servidor. Intenta nuevamente.' };
+  }
+  return { kind: 'error', message: 'No se pudieron cargar las lecturas del lector. Intenta nuevamente.' };
+}
 
 export function teacherAttendanceErrorMessage(error: unknown): string {
   if (isAxiosError(error)) {

@@ -16,6 +16,7 @@ import type { ClassMaterial } from '@/types/teacherMaterialsApi';
 import type { StaffAccountSummary } from '@/types/staffAccountApi';
 import type { AuditDetailResponse } from '@/types/auditApi';
 import type { SecurityAlertResponse } from '@/types/securityAlertsApi';
+import type { AttendanceDeviceResponse } from '@/types/attendanceDevicesApi';
 import { seedNotifications, type MockNotifications } from './notifications';
 import { seedMessaging, type MockMessaging } from './messaging';
 
@@ -130,6 +131,8 @@ export interface MockStore {
   audit: AuditDetailResponse[];
   /** Alertas de seguridad: la revisión (POST /security-alerts/{id}/review) las modifica en memoria. */
   securityAlerts: SecurityAlertResponse[];
+  /** Dispositivos de asistencia (FRONT #184): el emparejamiento y la revocación los modifican en memoria. */
+  attendanceDevices: AttendanceDeviceResponse[];
   /** Bandeja de notificaciones de cada rol; PATCH .../read las modifica en memoria. */
   notifications: MockNotifications;
   /** Conversaciones, mensajes y reportes de la mensajería supervisada (FRONT #187). */
@@ -386,6 +389,7 @@ export function createMockStore(now: () => Date = () => new Date()): MockStore {
     staff: STAFF.map(a => ({ ...a })),
     audit: [],
     securityAlerts: [],
+    attendanceDevices: seedAttendanceDevices(now()),
     notifications: seedNotifications(now()),
     messaging: seedMessaging(now),
     criterionKeys: new Map(),
@@ -470,6 +474,16 @@ function seedSecurityAlerts(): SecurityAlertResponse[] {
       { state: 'DISMISSED', by: 1, reason: 'Ingreso esperado: revisión de notas antes del cierre del bimestre.', at: '2026-10-17T14:20:00Z' }),
     alert(2, 'NEW_DEVICE', 2, { rule: 'NEW_DEVICE' }, '2026-10-16T12:15:00Z'),
     alert(1, 'MASS_ATTENDANCE', 1, { count: 45, threshold: 40, windowMinutes: 10 }, '2026-10-15T16:00:00Z'),
+  ];
+}
+
+/** Tres dispositivos ficticios: activo conectado, activo sin señal (último latido hace 10 min) y revocado. El usuario 1 es el administrador simulado. */
+function seedAttendanceDevices(now: Date): AttendanceDeviceResponse[] {
+  const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000).toISOString();
+  return [
+    { id: 3, sectionId: 12, name: 'Lector Demo Aula 1.° A', state: 'REVOKED', pairedBy: 1, pairedAt: ago(40 * 86_400), revokedAt: ago(5 * 86_400), lastHeartbeat: ago(6 * 86_400), online: false },
+    { id: 2, sectionId: 11, name: 'Lector Demo Aula 5.° B', state: 'ACTIVE', pairedBy: 1, pairedAt: ago(20 * 86_400), revokedAt: null, lastHeartbeat: ago(600), online: false },
+    { id: 1, sectionId: 10, name: 'Lector Demo Aula 5.° A', state: 'ACTIVE', pairedBy: 1, pairedAt: ago(30 * 86_400), revokedAt: null, lastHeartbeat: ago(30), online: true },
   ];
 }
 

@@ -46,3 +46,18 @@ export interface SaveTeacherAttendanceRequest {
   reason?: string;
   contingencyCause?: TeacherContingencyCause;
 }
+
+/**
+ * Respuesta de `GET /api/v1/teacher/section-courses/{id}/attendance/metrics?scheduleId=&date=` (FRONT #184).
+ * Sin intentos: `attempts` y `failures` en 0 y el resto en `null`. Metas del backend: fallos < 2,0 % y p95 <= 2000 ms.
+ */
+export interface TeacherAttendanceMetricsResponse {
+  scheduleId: number;
+  date: string;
+  attempts: number;
+  failures: number;
+  failurePercent: number | null;
+  failureTargetMet: boolean | null;
+  latencyP95Ms: number | null;
+  latencyTargetMet: boolean | null;
+}

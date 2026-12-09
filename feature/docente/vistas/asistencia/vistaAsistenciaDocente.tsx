@@ -20,7 +20,9 @@ import { formatDayLong, isRealDay, limaToday } from '@/lib/limaClock';
 import { teacherAttendanceService, teacherAttendanceLoadErrorMessage, teacherAttendanceSaveErrorMessage, isJustificationApprovedConflict } from '@/services/teacher/teacherAttendanceService';
 import type { TeacherAttendanceResponse, TeacherAttendanceStatus, TeacherContingencyCause } from '@/types/teacherAttendanceApi';
 import type { TeacherCourseSummaryResponse } from '@/types/teacherCoursesApi';
+import { useCan } from '@/hooks/useCan';
 import FilaAlumnoAsistencia from './FilaAlumnoAsistencia';
+import TarjetaLecturasLector from './TarjetaLecturasLector';
 
 const focus = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent';
 const alertBox = 'p-4 bg-accent-soft border border-accent/30 text-accent rounded-xl text-sm break-words';
@@ -55,6 +57,7 @@ function AttendancePanel({ course, courses, date, onCourseChange, onDateChange }
   course: TeacherCourseSummaryResponse; courses: TeacherCourseSummaryResponse[]; date: string;
   onCourseChange: (id: number) => void; onDateChange: (date: string) => void;
 }) {
+  const canReadMetrics = useCan('attendanceMetrics.read');
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ revision: number; data?: TeacherAttendanceResponse; error?: string } | null>(null);
   const [selectedScheduleId, setSelectedScheduleId] = useState<number | null>(null);
@@ -189,6 +192,7 @@ function AttendancePanel({ course, courses, date, onCourseChange, onDateChange }
           <label className="flex flex-wrap items-center gap-2 text-xs font-bold text-ink min-w-0 max-w-full"><Clock size={18} aria-hidden="true" className="text-accent" />Sesión<select aria-label="Sesión programada" value={session.scheduleId} disabled={saving} onChange={e => { setSelectedScheduleId(Number(e.target.value)); setDraft({}); setReason(''); clearFeedback(); }} className={`min-h-10 min-w-0 w-full sm:w-auto bg-neutral/50 border border-line rounded-lg px-3 py-2 max-w-full disabled:opacity-50 ${focus}`}>{data?.sessions.map(s => <option key={s.scheduleId} value={s.scheduleId}>{s.startTime} – {s.endTime}{s.classroom ? ' · ' + s.classroom : ''}</option>)}</select></label>
           {session.classroom !== null && <span className="text-xs font-medium text-muted break-words">Aula: {session.classroom}</span>}
         </div>
+        <TarjetaLecturasLector sectionCourseId={course.sectionCourseId} scheduleId={session.scheduleId} date={date} canRead={canReadMetrics} />
         <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
           <div className="bg-white p-3.5 rounded-xl border border-line shadow-xs min-w-0 xl:col-span-2"><span className="text-[10px] font-bold text-muted uppercase tracking-wider block">Curso</span><span className="text-sm font-extrabold text-ink break-words">{data?.courseName}</span><span className="text-[11px] text-muted block">{data?.grade}.° {data?.sectionName} · {session.startTime} – {session.endTime}</span></div>
           <div className="bg-white p-3.5 rounded-xl border border-line shadow-xs min-w-0"><span className="text-[10px] font-bold text-muted uppercase tracking-wider block">Fecha</span><span className="text-sm font-extrabold text-ink break-words">{formatDayLong(date)}</span></div>

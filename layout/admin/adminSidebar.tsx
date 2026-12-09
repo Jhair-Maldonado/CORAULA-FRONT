@@ -25,7 +25,7 @@ import {
   Menu01Icon,
   BookOpen01Icon,
   Logout01Icon,
-  FingerPrintIcon,
+  SmartPhone01Icon,
   SquareLockPasswordIcon,
   UserMultiple02Icon,
   Notification01Icon,
@@ -87,7 +87,7 @@ const MENU_SECTIONS: MenuSection[] = [
     sectionTitle: 'Sistema',
     items: [
       { name: 'Personal', path: '/administrador/personal', icon: UserMultiple02Icon, action: 'staff.manage' },
-      { name: 'Huella Digital', path: '/administrador/registroHuella', icon: FingerPrintIcon },
+      { name: 'Dispositivos de asistencia', path: '/administrador/dispositivos', icon: SmartPhone01Icon, action: 'attendanceDevice.manage' },
       { name: 'Auditoría', path: '/administrador/auditoria', icon: Shield01Icon, action: 'audit.read' },
       { name: 'Mensajería', path: '/administrador/mensajeria', icon: Comment01Icon, action: 'messagingModeration.read' },
     ]

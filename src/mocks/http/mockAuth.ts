@@ -2,7 +2,7 @@
 import type { BackendRole } from '@/types';
 import { can } from '@/config/permissions';
 import type { MockStore } from './fixtures/shared';
-import { asObject, fail, ok, type MockRoute, type MockSession } from './mockHttp';
+import { asObject, fail, ok, type MockReply, type MockRoute, type MockSession } from './mockHttp';
 
 export const MOCK_USERS: Readonly<Record<string, BackendRole>> = {
   'admin@demo.local': 'ADMINISTRADOR',
@@ -59,6 +59,20 @@ const loginResponse = (email: string, role: BackendRole, store: MockStore) => ({
   usagePolicyVersion: MOCK_USAGE_POLICY_VERSION,
 });
 
+/** Rutas exentas del bloqueo por política pendiente (las mismas del backend, BACK #203): estado y aceptación, logout y cambio de contraseña. */
+const USAGE_POLICY_EXEMPT = /^\/v1\/me\/usage-policy(\/.*)?$|^\/v1\/auth\/(login|logout|change-password)$/;
+
+/**
+ * Como `UsagePolicyRequiredFilter` del backend: el personal sin aceptación recibe 403 `USAGE_POLICY_ACCEPTANCE_REQUIRED`
+ * en cualquier ruta autenticada no exenta. El mock no modela la contraseña pendiente (siempre es false), así que la prioridad
+ * contraseña → política no tiene caso aquí. Devuelve null si la petición puede continuar.
+ */
+export function usagePolicyBlock(session: MockSession | null, path: string, store: MockStore): MockReply | null {
+  if (!session || !can(session.role, 'usagePolicy.accept') || USAGE_POLICY_EXEMPT.test(path)) return null;
+  if (store.usagePolicyAcceptances.has(session.email)) return null;
+  return fail(403, 'Debes aceptar la política de uso para continuar.', 'USAGE_POLICY_ACCEPTANCE_REQUIRED');
+}
+
 export const authRoutes: MockRoute[] = [
   {
     method: 'POST',
@@ -83,13 +97,23 @@ export const authRoutes: MockRoute[] = [
     method: 'POST',
     pattern: '/v1/auth/change-password',
     roles: ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE', 'APODERADO', 'ESTUDIANTE'],
-    handler: ({ body, session }) => {
+    handler: ({ body, session, store }) => {
       const { newPassword } = asObject(body);
       if (typeof newPassword !== 'string' || newPassword.length < MOCK_MIN_PASSWORD) {
         return fail(400, 'La nueva contraseña no cumple la política.', 'VALIDATION_ERROR');
       }
-      // Como el backend real: la respuesta del cambio no describe la política (false y versión nula).
-      return ok({ ...baseLoginResponse(session!.email, session!.role), usagePolicyAcceptanceRequired: false, usagePolicyVersion: null });
+      // Como el backend real (BACK #203): la respuesta del cambio trae el estado real de la política.
+      return ok({ ...loginResponse(session!.email, session!.role, store) });
+    },
+  },
+  {
+    // Estado de la política del personal: la aceptación sale de las aceptaciones en memoria.
+    method: 'GET',
+    pattern: '/v1/me/usage-policy',
+    roles: ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE'],
+    handler: ({ session, store }) => {
+      const acceptedAt = store.usagePolicyAcceptances.get(session!.email) ?? null;
+      return ok({ currentVersion: MOCK_USAGE_POLICY_VERSION, accepted: acceptedAt !== null, acceptedAt });
     },
   },
   {

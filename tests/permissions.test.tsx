@@ -194,3 +194,23 @@ test('usagePolicy.accept: solo el personal, y la ruta simulada coincide con la m
   assert.ok(ruta, 'falta la ruta simulada');
   assert.deepEqual(sorted(ruta.roles ?? []), sorted(entrada.roles));
 });
+
+// FRONT #224 (BACK #203): GET de estado en la acción y 403 de la política distinto del 403 de permisos.
+test('usagePolicy.accept incluye el GET de estado y coincide con la matriz del backend', () => {
+  const get = find('GET', '/api/v1/me/usage-policy');
+  assert.ok(get, 'la matriz del backend debe incluir el GET de estado');
+  assert.deepEqual(sorted(get.roles), ['ADMINISTRADOR', 'DIRECTIVO', 'DOCENTE']);
+  assert.ok((ACTION_ENDPOINTS['usagePolicy.accept'] as readonly { metodo: string; ruta: string }[]).some(e => e.metodo === 'GET' && e.ruta === '/api/v1/me/usage-policy'));
+  const ruta = MOCK_ROUTES.find(r => r.method === 'GET' && r.pattern === '/v1/me/usage-policy');
+  assert.ok(ruta, 'falta la ruta simulada');
+  assert.deepEqual(sorted(ruta.roles ?? []), sorted(get.roles));
+});
+
+test('isForbidden: no cuenta el 403 de la política pendiente ni el de la contraseña, solo el de permisos', () => {
+  const forbidden = (code?: string) => ({ response: { status: 403, data: code ? { code } : {} } });
+  assert.equal(isForbidden(forbidden()), true);
+  assert.equal(isForbidden(forbidden('OTRO')), true);
+  assert.equal(isForbidden(forbidden('USAGE_POLICY_ACCEPTANCE_REQUIRED')), false);
+  assert.equal(isForbidden(forbidden('PASSWORD_CHANGE_REQUIRED')), false);
+  assert.equal(isForbidden({ response: { status: 401, data: {} } }), false);
+});

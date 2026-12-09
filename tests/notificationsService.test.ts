@@ -6,6 +6,7 @@ import {
   NOTIFICATION_GONE_MESSAGE, NotificationValidationError, isNotificationGone, notificationErrorMessage, notificationsService,
 } from '../src/services/notificationsService';
 import { createMockAdapter, findMockRoute } from '../src/mocks/http/mockAdapter';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore } from '../src/mocks/http/fixtures/shared';
 import { mockNotificationId } from '../src/mocks/http/fixtures/notifications';
 import { createMockToken, MOCK_USERS } from '../src/mocks/http/mockAuth';
@@ -100,7 +101,7 @@ test('service: mensajes por estado, 400 NOTIFICATION_INVALID_REQUEST incluido, s
 
 const EMAIL = Object.fromEntries(Object.entries(MOCK_USERS).map(([email, role]) => [role, email])) as Record<BackendRole, string>;
 
-function mockAs(role: BackendRole | null, store = createMockStore()) {
+function mockAs(role: BackendRole | null, store = withUsagePolicyAccepted(createMockStore())) {
   const mock = createMockAdapter({ latencyMs: 0, store });
   const token = role ? createMockToken(EMAIL[role], role) : null;
   return (config: InternalAxiosRequestConfig) => mock(token ? { ...config, headers: AxiosHeaders.from(config.headers).set('Authorization', `Bearer ${token}`) } : config);
@@ -151,7 +152,7 @@ test('mock: parámetros inválidos responden 400 NOTIFICATION_INVALID_REQUEST', 
 });
 
 test('mock: marcar como leída fija readAt, es idempotente y baja el contador solo de ese rol', async () => {
-  const store = createMockStore();
+  const store = withUsagePolicyAccepted(createMockStore());
   await withAdapter(mockAs('APODERADO', store), async () => {
     const id = mockNotificationId(1, 1);
     await notificationsService.markRead(id);

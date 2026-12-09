@@ -10,6 +10,7 @@ import {
 import { AuthContext } from '../src/contexts/AuthContext';
 import { createMockAdapter } from '../src/mocks/http/mockAdapter';
 import { createMockToken } from '../src/mocks/http/mockAuth';
+import { withUsagePolicyAccepted } from './helpers/mockStore';
 import { createMockStore } from '../src/mocks/http/fixtures/shared';
 import { academicPeriodsService } from '../src/services/admin/academicPeriodsService';
 import { enrollmentCompleteErrorMessage, enrollmentsService } from '../src/services/admin/enrollmentsService';
@@ -644,7 +645,7 @@ test('finalizar: un doble envío del diálogo finaliza y recarga una sola vez', 
 
 const NOW = new Date('2026-12-08T15:00:00Z');
 function mockApi() {
-  const store = createMockStore(() => NOW);
+  const store = withUsagePolicyAccepted(createMockStore(() => NOW));
   const api = axios.create({ baseURL: 'http://localhost:8080/api', adapter: createMockAdapter({ latencyMs: 0, store, warn: () => {} }), validateStatus: () => true });
   const as = (email: string, role: Parameters<typeof createMockToken>[1]) => ({ headers: { Authorization: `Bearer ${createMockToken(email, role)}` } });
   return { api, store, admin: as('admin@demo.local', 'ADMINISTRADOR'), secretary: as('secretaria@demo.local', 'DIRECTIVO') };

@@ -26,6 +26,8 @@ export const GuestGuard = ({ children }: GuestGuardProps) => {
       const role = authContext.role;
       if (authContext.passwordChangeRequired) {
         router.replace(CHANGE_PASSWORD_ROUTE);
+      } else if (authContext.usagePolicyChecking) {
+        // Espera el estado real de la política antes de elegir destino.
       } else if (authContext.usagePolicyPending) {
         router.replace(USAGE_POLICY_ROUTE);
       } else if (isStaffRole(role) || isPortalUserRole(role)) {

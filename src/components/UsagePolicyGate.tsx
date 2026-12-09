@@ -11,7 +11,9 @@ import { USAGE_POLICY_ROUTE } from '@/utils/authRoutes';
  * Escudo global de la aceptación obligatoria de la política de uso (FRONT #200, RFC-027).
  * Con la aceptación pendiente solo se renderiza /politica-de-uso. Si además falta cambiar la contraseña cede a
  * `PasswordChangeGate`, que va por fuera y tiene prioridad.
- * SECURITY: el bloqueo es solo de interfaz; el backend no exige la aceptación ni bloquea otras APIs.
+ * DECISION(#224): el bloqueo real es del servidor (BACK #203: 403 USAGE_POLICY_ACCEPTANCE_REQUIRED); este escudo es una capa más
+ * de interfaz. El personal sin pendiente guardado ve el cargador hasta la primera respuesta de GET /v1/me/usage-policy (tope
+ * API_TIMEOUT); si falla o vence, se usa el respaldo del almacenamiento local.
  */
 export const UsagePolicyGate = ({ children }: { children: React.ReactNode }) => {
   const router = useRouter();
@@ -24,11 +26,17 @@ export const UsagePolicyGate = ({ children }: { children: React.ReactNode }) => 
     authContext.passwordChangeRequired !== true &&
     pathname !== USAGE_POLICY_ROUTE;
 
+  const checking =
+    canWithSession(authContext, 'usagePolicy.accept') &&
+    authContext?.usagePolicyChecking === true &&
+    authContext.passwordChangeRequired !== true &&
+    pathname !== USAGE_POLICY_ROUTE;
+
   useEffect(() => {
     if (mustAccept) router.replace(USAGE_POLICY_ROUTE);
   }, [mustAccept, router]);
 
-  if (mustAccept) {
+  if (mustAccept || checking) {
     return <GlobalLoader />;
   }
 

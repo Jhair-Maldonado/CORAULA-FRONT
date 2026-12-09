@@ -64,7 +64,8 @@ async function inPortal(options: {
   };
   const originalAdapter = httpClient.defaults.adapter;
   httpClient.defaults.adapter = async config => {
-    requests.push(`${String(config.method).toUpperCase()} ${config.url}`);
+    // La rehidratación de la política del personal (FRONT #224) no cuenta como petición del portal.
+    if (!(String(config.method).toUpperCase() === 'GET' && config.url === '/v1/me/usage-policy')) requests.push(`${String(config.method).toUpperCase()} ${config.url}`);
     if (config.url === '/v1/student/me' && options.me) {
       const reply = options.me(config);
       if (reply instanceof Error) throw reply;

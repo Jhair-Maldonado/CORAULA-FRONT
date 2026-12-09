@@ -17,8 +17,9 @@ export interface LoginResponse {
 
 /**
  * Respuesta de POST /v1/auth/change-password: mismos campos del login, con un token nuevo.
- * El backend devuelve ahí `usagePolicyAcceptanceRequired=false` y la versión nula: no describen el estado real de la política,
- * por eso el tipo los omite y quien cambia la contraseña conserva el estado que ya tenía del login.
+ * Desde BACK #203 el backend devuelve en `usagePolicyAcceptanceRequired` y `usagePolicyVersion` el estado real de la política.
+ * El tipo los omite a propósito: quien cambia la contraseña conserva el estado que ya tenía y la rehidratación
+ * (GET /v1/me/usage-policy, AuthContext) lo confirma con el token nuevo.
  */
 export type ChangePasswordResponse = Omit<LoginResponse, 'usagePolicyAcceptanceRequired' | 'usagePolicyVersion'>;
 

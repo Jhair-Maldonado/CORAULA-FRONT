@@ -78,6 +78,8 @@ async function withLogin(outcome: Outcome, run: (h: {
   let requests = 0;
   let submittedEmail: string | null = null;
   httpClient.defaults.adapter = async config => {
+    // La rehidratación de la política (FRONT #224) no es parte del login: se deja fallar para que conserve lo guardado.
+    if (config.method === 'get' && config.url === '/v1/me/usage-policy') throw new AxiosError('Sin conexión', 'ERR_NETWORK', config);
     requests++;
     assert.equal(config.method, 'post');
     assert.equal(config.url, '/v1/auth/login');

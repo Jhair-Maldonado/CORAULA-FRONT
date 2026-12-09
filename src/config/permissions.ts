@@ -38,6 +38,10 @@ export const ACTION_ROLES = {
   'student.create': [A],
   'enrollment.withdraw': [A],
   'enrollment.create': [A],
+  /** Finalizar una matrícula ACTIVA (FRONT #202): requisito del egreso. */
+  'enrollment.complete': [A],
+  /** Egreso de 5.º de secundaria por lote (FRONT #202; PR BACK #185, issue #145): vista previa y confirmación. */
+  'student.graduate': [A],
   /** Suspender, reactivar y desactivar un alumno. */
   'student.changeState': [A],
   'guardian.create': [A],
@@ -117,6 +121,11 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
   'student.create': [ep('POST', '/students')],
   'enrollment.withdraw': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/withdraw')],
   'enrollment.create': [ep('POST', '/students/{studentId}/enrollments')],
+  'enrollment.complete': [ep('PATCH', '/students/{studentId}/enrollments/{enrollmentId}/complete')],
+  'student.graduate': [
+    ep('POST', '/academic-periods/{id}/graduation/preview'),
+    ep('POST', '/academic-periods/{id}/graduation/confirm'),
+  ],
   'student.changeState': [
     ep('PATCH', '/students/{studentId}/suspend'),
     ep('PATCH', '/students/{studentId}/reactivate'),

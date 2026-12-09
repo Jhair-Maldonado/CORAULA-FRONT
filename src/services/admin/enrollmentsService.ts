@@ -87,6 +87,19 @@ export const enrollmentsService = {
     }
     return data;
   },
+  /**
+   * Finaliza una matrícula ACTIVA (PR BACK #185, issue #145: el egreso exige matrículas FINALIZADAS). `PATCH .../complete`, sin cuerpo,
+   * solo ADMINISTRADOR; responde 200 con el detalle de la matrícula. Sin código en sus errores: 404, 409 (no ACTIVA o ajena al alumno).
+   */
+  async complete(studentId: number, enrollmentId: number): Promise<EnrollmentDetailResponse> {
+    if (![studentId, enrollmentId].every(id => Number.isSafeInteger(id) && id > 0)) throw new Error('No se pudo identificar la matrícula.');
+    const response = await httpClient.patch<EnrollmentDetailResponse>('/v1/management/students/' + studentId + '/enrollments/' + enrollmentId + '/complete');
+    const data = response.data;
+    if (response.status !== 200 || !data || data.studentId !== studentId || data.enrollmentId !== enrollmentId || data.status !== 'COMPLETED') {
+      throw new Error('La respuesta de la finalización no coincide con la matrícula. Actualiza la vista previa antes de continuar.');
+    }
+    return data;
+  },
 };
 
 export function enrollmentErrorStatus(error: unknown): number | undefined {
@@ -118,5 +131,18 @@ export function enrollmentCreateErrorMessage(error: unknown): string {
     case 404: return 'El alumno, el periodo o la sección ya no están disponibles. Actualiza los datos.';
     case 409: return 'No se pudo matricular: la sección está inactiva o con la matrícula cerrada, no tiene vacantes, el alumno ya tiene una matrícula activa en el periodo o la sección pertenece a otro periodo.';
     default: return 'No se pudo confirmar la matrícula. Revisa el perfil del alumno antes de intentarlo de nuevo.';
+  }
+}
+
+// Finalización de matrícula: el backend no envía code; el texto sale del estado HTTP y nunca del `message`.
+// Sin respuesta, 5xx o respuesta ilegible el resultado se desconoce: se verifica recargando, sin repetir la llamada.
+export function enrollmentCompleteErrorMessage(error: unknown): string {
+  switch (enrollmentErrorStatus(error)) {
+    case 400: return 'Los datos de la matrícula no son válidos.';
+    case 401: return 'Tu sesión expiró. Vuelve a iniciar sesión.';
+    case 403: return FORBIDDEN_ACTION_MESSAGE;
+    case 404: return 'El alumno o la matrícula ya no están disponibles.';
+    case 409: return 'La matrícula ya no está activa o no pertenece al alumno, por lo que no se puede finalizar.';
+    default: return 'No se pudo confirmar si la matrícula quedó finalizada. Actualiza la vista previa para verificar.';
   }
 }

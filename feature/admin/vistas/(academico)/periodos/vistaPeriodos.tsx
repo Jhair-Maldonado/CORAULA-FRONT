@@ -21,13 +21,14 @@ type Activation = { action: AcademicPeriodActivationAction; period: AcademicPeri
 export default function VistaPeriodos() {
   const canRead = useCan('period.read');
   const canManage = useCan('period.manage');
+  const canGraduate = useCan('student.graduate');
   if (!canRead) {
     return <p role="alert" className="m-6 p-4 rounded-xl border border-rose-200 bg-rose-50 text-sm text-rose-700">No tienes acceso a la gestión de periodos académicos.</p>;
   }
-  return <AcademicPeriods canManage={canManage} />;
+  return <AcademicPeriods canManage={canManage} canGraduate={canGraduate} />;
 }
 
-function AcademicPeriods({ canManage }: { canManage: boolean }) {
+function AcademicPeriods({ canManage, canGraduate }: { canManage: boolean; canGraduate: boolean }) {
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState<{ revision: number; data?: AcademicPeriod[]; error?: string } | null>(null);
   const [form, setForm] = useState<{ original?: AcademicPeriod } | null>(null);
@@ -110,7 +111,7 @@ function AcademicPeriods({ canManage }: { canManage: boolean }) {
         : result?.error ? <div role="alert" className="p-6 text-xs text-rose-700"><p>{result.error}</p><button type="button" className={`${button} bg-accent text-white mt-3`} disabled={busy} onClick={reload}>Reintentar</button></div>
         : !result?.data?.length ? <p className="p-6 text-xs text-muted text-center">No hay periodos académicos registrados.</p>
         : <div className="overflow-x-auto"><table className="w-full text-left text-xs">
-          <thead className="bg-neutral/40 text-muted uppercase text-[10px] tracking-wider"><tr>{['Nombre', 'Fechas', 'Estado', ...(canManage ? ['Acciones'] : [])].map(title => <th scope="col" key={title} className="p-4 border-b border-line">{title}</th>)}</tr></thead>
+          <thead className="bg-neutral/40 text-muted uppercase text-[10px] tracking-wider"><tr>{['Nombre', 'Fechas', 'Estado', ...(canManage || canGraduate ? ['Acciones'] : [])].map(title => <th scope="col" key={title} className="p-4 border-b border-line">{title}</th>)}</tr></thead>
           <tbody className="divide-y divide-line">
             {result.data.map(period => <tr key={period.id}>
               <th scope="row" className="p-4 font-bold text-ink break-words">{period.name}</th>
@@ -119,11 +120,14 @@ function AcademicPeriods({ canManage }: { canManage: boolean }) {
                 {period.current && <span className={`${badge} bg-emerald-50 text-emerald-700 border-emerald-200`}>Vigente</span>}
                 <span className={`${badge} ${period.active ? 'bg-accent-soft text-accent border-accent/20' : 'bg-neutral text-muted border-line'}`}>{period.active ? 'Activo' : 'Inactivo'}</span>
               </div></td>
-              {canManage && <td className="p-4"><div className="flex flex-wrap gap-2">
+              {(canManage || canGraduate) && <td className="p-4"><div className="flex flex-wrap gap-2">
+                {canManage && <>
                 <button type="button" disabled={blocked} onClick={() => { clearMessages(); setForm({ original: period }); }} className={`${button} bg-white border border-line hover:bg-neutral`}>Editar</button>
                 {period.active
                   ? <button type="button" disabled={blocked} onClick={() => openActivation({ action: 'deactivate', period })} className={`${button} bg-white border border-rose-200 text-rose-700 hover:bg-rose-50`}>{academicPeriodActivationLabels.deactivate.button}</button>
                   : <button type="button" disabled={blocked} onClick={() => openActivation({ action: 'reactivate', period })} className={`${button} bg-white border border-line hover:bg-neutral`}>{academicPeriodActivationLabels.reactivate.button}</button>}
+                </>}
+                {canGraduate && <Link href={`/administrador/periodos/${period.id}/egreso`} aria-label={`Egreso de 5.º de ${period.name}`} className={`${button} bg-white border border-line hover:bg-neutral inline-flex items-center`}>Egreso de 5.º</Link>}
               </div></td>}
             </tr>)}
           </tbody>

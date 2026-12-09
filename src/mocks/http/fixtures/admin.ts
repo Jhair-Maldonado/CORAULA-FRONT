@@ -13,6 +13,7 @@ import {
   activeManualCriteria, attendanceStatus, hasSession, limaDayOf, mockJustificationAttachmentUrl, sectionStudents, studentFullName, teacherUserId, SCHOOL_DAYS,
   type MockScheduleBlock, type MockStore, type MockTeacher,
 } from './shared';
+import { graduationRoutes } from './egreso';
 import {
   activitiesOf, attendanceOfDay, attendanceSession, evaluationResults, gradeWindow, managementActivitySheet, manualSheet, publicationView, saveAttendanceRecords, scheduleBlocks, scheduleView,
 } from './academico';
@@ -828,6 +829,7 @@ const academicRoutes: MockRoute[] = [
 
 export const adminRoutes: MockRoute[] = [
   ...academicRoutes,
+  ...graduationRoutes,
   { method: 'GET', pattern: '/v1/management/academic-periods', roles: MANAGEMENT, handler: ({ store }) => ok(store.periods) },
   {
     method: 'GET', pattern: '/v1/management/academic-periods/:periodId', roles: MANAGEMENT,

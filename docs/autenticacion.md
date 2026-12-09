@@ -58,10 +58,10 @@ Ningún menú, cabecera ni barra lateral navega libremente hacia un destino púb
 
 ### 7. Política de uso (FRONT #200, RFC-027)
 El personal (ADMINISTRADOR, DIRECTIVO y DOCENTE) debe aceptar la política de uso vigente antes de usar su portal.
-- **Estado:** el login devuelve `usagePolicyAcceptanceRequired` y `usagePolicyVersion`. El JWT no lleva el dato; `change-password` responde `false` y versión nula, por eso el cambio de contraseña conserva el estado del login.
+- **Estado:** el login devuelve `usagePolicyAcceptanceRequired` y `usagePolicyVersion`; `GET /v1/me/usage-policy` informa el estado real (recarga, cambio de contraseña, 403). El JWT no lleva el dato. `AuthContext` rehidrata con ese GET y el almacenamiento local es solo respaldo (FRONT #224).
 - **Persistencia:** `AuthContext` guarda `localStorage['usagePolicyPending'] = {subHash, version}`, donde `subHash` es el SHA-256 (`src/utils/sha256.ts`, síncrono) del `sub` del JWT: SECURITY, evita dejar el correo en claro; no es un secreto. `validateSession` lo recupera solo si el hash del `sub` coincide con el token y el rol puede aceptar (`useCan('usagePolicy.accept')`). `invalidateSession` (logout, 401, sesión revocada, expiración) lo borra; el evento `storage` también lo sincroniza.
 - **Orden:** contraseña, luego política, luego portal (`postLoginPath`). `PasswordChangeGate` va por fuera de `UsagePolicyGate`; con ambos pendientes manda la contraseña.
 - **Pantalla:** `/politica-de-uso` (`feature/login/politica/aceptacionPolitica.tsx`). Al aceptar llama a `POST /v1/me/usage-policy/acceptance` y navega al portal.
 - **SECURITY:** si el login informa política pendiente y el JWT no tiene `sub`, `login()` invalida la sesión (falla cerrado). Si la sesión se cierra con el POST en vuelo, el 200 tardío no completa la política ni navega.
-- **SECURITY:** el bloqueo es solo de interfaz; el backend no exige la aceptación ni bloquea otras APIs.
+- **SECURITY:** desde BACK #203 el servidor responde 403 `USAGE_POLICY_ACCEPTANCE_REQUIRED` al personal sin aceptación; la interfaz es una capa más.
 - Detalle y decisiones: `docs/modulos/politica-uso.md`.

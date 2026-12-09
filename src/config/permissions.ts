@@ -182,7 +182,10 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
     { metodo: 'DELETE', ruta: '/api/v1/management/messaging/terms/{id}' },
   ],
   'conversation.supervise': [{ metodo: 'POST', ruta: '/api/v1/management/messaging/conversations/{id}/supervise' }],
-  'usagePolicy.accept': [{ metodo: 'POST', ruta: '/api/v1/me/usage-policy/acceptance' }],
+  'usagePolicy.accept': [
+    { metodo: 'GET', ruta: '/api/v1/me/usage-policy' },
+    { metodo: 'POST', ruta: '/api/v1/me/usage-policy/acceptance' },
+  ],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */
@@ -213,8 +216,8 @@ export function canWithSession(auth: PermissionSession | null | undefined, actio
   return !!auth && auth.status === 'authenticated' && auth.sessionValid && can(auth.role, action);
 }
 
-/** Error 403 de permisos (no el 403 del cambio obligatorio de contraseña). */
+/** Error 403 de permisos (no el 403 del cambio obligatorio de contraseña ni el de la política de uso pendiente). */
 export function isForbidden(error: unknown): boolean {
   const e = error as { response?: { status?: number; data?: { code?: string } } } | null | undefined;
-  return e?.response?.status === 403 && e.response.data?.code !== 'PASSWORD_CHANGE_REQUIRED';
+  return e?.response?.status === 403 && e.response.data?.code !== 'PASSWORD_CHANGE_REQUIRED' && e.response.data?.code !== 'USAGE_POLICY_ACCEPTANCE_REQUIRED';
 }

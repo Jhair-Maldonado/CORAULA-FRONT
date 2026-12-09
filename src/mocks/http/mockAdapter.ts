@@ -2,7 +2,7 @@
 // Solo se carga con NEXT_PUBLIC_APP_MODE=MOCK (src/services/httpClient.ts). Las escrituras viven en memoria
 // durante la sesión del navegador; al recargar la página se vuelve a los datos iniciales.
 import { AxiosError, AxiosHeaders, CanceledError, type AxiosAdapter, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios';
-import { sessionFromAuthorization, authRoutes } from './mockAuth';
+import { sessionFromAuthorization, authRoutes, usagePolicyBlock } from './mockAuth';
 import { fail, type MockMethod, type MockReply, type MockRoute } from './mockHttp';
 import { createMockStore, type MockStore } from './fixtures/shared';
 import { adminRoutes } from './fixtures/admin';
@@ -83,6 +83,8 @@ function resolveMockReply(config: InternalAxiosRequestConfig, store: MockStore, 
     if (route.roles) {
       if (!session) return fail(401, 'Se requiere autenticación.');
       if (!route.roles.includes(session.role)) return fail(403, 'No tienes permiso para este recurso.');
+      const blocked = usagePolicyBlock(session, path, store);
+      if (blocked) return blocked;
     }
     const params = Object.fromEntries(route.names.map((name, i) => [name, decodeURIComponent(match[i + 1])]));
     return route.handler({ method, path, params, query, body: parseBody(config.data), headers: requestHeaders(config), session, store });

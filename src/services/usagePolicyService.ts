@@ -1,9 +1,10 @@
 import { isAxiosError } from 'axios';
 import httpClient from '@/services/httpClient';
 import { contractErrorCode } from '@/services/admin/contractErrors';
-import type { UsagePolicyAcceptanceResponse, UsagePolicyErrorCode } from '@/types/usagePolicyApi';
+import type { UsagePolicyAcceptanceResponse, UsagePolicyErrorCode, UsagePolicyStatusResponse } from '@/types/usagePolicyApi';
 
 export const USAGE_POLICY_ACCEPTANCE_PATH = '/v1/me/usage-policy/acceptance';
+export const USAGE_POLICY_STATUS_PATH = '/v1/me/usage-policy';
 /** Largo máximo de la versión que acepta el backend. */
 export const USAGE_POLICY_VERSION_MAX = 64;
 
@@ -37,10 +38,27 @@ export function isPasswordChangeRequiredError(error: unknown): boolean {
 
 /**
  * Política de uso del personal (ADMINISTRADOR, DIRECTIVO y DOCENTE). El backend resuelve a la persona desde el JWT y no
- * expone el texto de la política ni un GET de estado: el estado llega en el login y el texto vive en el catálogo local
- * (`src/content/politicaUso.ts`). La interfaz decide con `useCan('usagePolicy.accept')`.
+ * expone el texto de la política: el estado llega en el login y en `GET /v1/me/usage-policy`, y el texto vive en el catálogo
+ * local (`src/content/politicaUso.ts`). Desde BACK #203 el servidor además bloquea con 403 `USAGE_POLICY_ACCEPTANCE_REQUIRED`
+ * al personal sin aceptación. La interfaz decide con `useCan('usagePolicy.accept')`.
  */
 export const usagePolicyService = {
+  /**
+   * GET /v1/me/usage-policy: versión vigente y si la persona ya la aceptó.
+   * Responde 403 PASSWORD_CHANGE_REQUIRED con la contraseña pendiente y 403 sin código para apoderado y alumno.
+   * @throws Error si el cuerpo no tiene la forma del contrato (currentVersion 1–64, accepted booleano, acceptedAt texto o null).
+   */
+  async getStatus(options: { signal?: AbortSignal } = {}): Promise<UsagePolicyStatusResponse> {
+    const response = await httpClient.get<unknown>(USAGE_POLICY_STATUS_PATH, { signal: options.signal });
+    const data = response.data as Partial<Record<keyof UsagePolicyStatusResponse, unknown>> | null | undefined;
+    const valid = !!data && typeof data === 'object'
+      && typeof data.currentVersion === 'string' && data.currentVersion.length >= 1 && data.currentVersion.length <= USAGE_POLICY_VERSION_MAX
+      && typeof data.accepted === 'boolean'
+      && (data.acceptedAt === null || typeof data.acceptedAt === 'string');
+    if (!valid) throw new Error('Respuesta inválida de GET /v1/me/usage-policy.');
+    return { currentVersion: data.currentVersion as string, accepted: data.accepted as boolean, acceptedAt: data.acceptedAt as string | null };
+  },
+
   /**
    * POST /v1/me/usage-policy/acceptance con `{ version }`. Idempotente: repetir devuelve 200 con el `acceptedAt` original.
    * Valida sin red que la versión no esté vacía ni supere 64 caracteres.

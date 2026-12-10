@@ -13,7 +13,7 @@ import {
   isReasonValid as reasonValid
 } from '@/lib/attendanceJustification';
 import { teacherCoursesService, teacherCoursesErrorMessage } from '@/services/teacher/teacherCoursesService';
-import { teacherAttendanceService, teacherAttendanceSaveErrorMessage, isJustificationApprovedConflict } from '@/services/teacher/teacherAttendanceService';
+import { teacherAttendanceService, teacherAttendanceLoadErrorMessage, teacherAttendanceSaveErrorMessage, isJustificationApprovedConflict } from '@/services/teacher/teacherAttendanceService';
 import FilaAlumnoModalAsistencia from './FilaAlumnoModalAsistencia';
 import type { JustificationStatus } from '@/types/guardianAttendanceApi';
 import type { TeacherCourseStudentResponse } from '@/types/teacherCoursesApi';
@@ -58,7 +58,7 @@ export default function ModalAsistenciaCurso({
   const [students, setStudents] = useState<TeacherCourseStudentResponse[]>([]);
   const [activeSession, setActiveSession] = useState<TeacherAttendanceSessionResponse | null>(null);
   const [initialStatuses, setInitialStatuses] = useState<Record<number, TeacherAttendanceStatus | null>>({});
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   // enrollmentId → estado de la justificación de la sesión de hoy (null si no hay).
   const [justifications, setJustifications] = useState<Record<number, JustificationStatus | null>>({});
@@ -95,8 +95,12 @@ export default function ModalAsistenciaCurso({
     }
 
     Promise.all([
-      teacherCoursesService.getStudents(sectionCourseId),
-      teacherAttendanceService.getAttendance(sectionCourseId, todayInfo.iso).catch(() => null)
+      teacherCoursesService.getStudents(sectionCourseId).catch(err => {
+        throw new Error(teacherCoursesErrorMessage(err));
+      }),
+      teacherAttendanceService.getAttendance(sectionCourseId, todayInfo.iso).catch(err => {
+        throw new Error(teacherAttendanceLoadErrorMessage(err));
+      })
     ])
       .then(([studentsData, attendanceData]) => {
         if (!active) return;
@@ -132,7 +136,7 @@ export default function ModalAsistenciaCurso({
         setAttendanceDraft(draftMap);
       })
       .catch(err => {
-        if (active) setError(teacherCoursesErrorMessage(err));
+        if (active) setError(err instanceof Error ? err.message : teacherCoursesErrorMessage(err));
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -170,7 +174,7 @@ export default function ModalAsistenciaCurso({
   };
 
   const handleSave = async () => {
-    if (students.length === 0 || saving) return;
+    if (loading || error || students.length === 0 || saving) return;
     if (isReasonRequired && trimmedReason.length === 0) {
       setSaveError(REASON_REQUIRED_MESSAGE);
       return;
@@ -252,6 +256,7 @@ export default function ModalAsistenciaCurso({
           <button
             type="button"
             onClick={() => markAll('PRESENTE')}
+            disabled={loading || !!error}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-success-ink/30 bg-success text-success-ink text-xs font-bold hover:bg-success/70 transition-colors shadow-2xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             <Check size={14} aria-hidden="true" />
@@ -281,8 +286,15 @@ export default function ModalAsistenciaCurso({
           {loading ? (
             <p className="text-center py-8 text-xs text-muted">Cargando estudiantes...</p>
           ) : error ? (
-            <div className="p-4 bg-accent-soft border border-accent/30 text-accent rounded-xl text-xs text-center">
+            <div role="alert" className="p-4 bg-accent-soft border border-accent/30 text-accent rounded-xl text-xs text-center">
               <p>{error}</p>
+              <button
+                type="button"
+                onClick={() => setRevision(n => n + 1)}
+                className="mt-3 px-3 py-1.5 rounded-lg border border-accent/30 font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+              >
+                Reintentar
+              </button>
             </div>
           ) : students.length === 0 ? (
             <p className="text-center py-8 text-xs text-muted">No hay estudiantes matriculados en esta sección.</p>
@@ -331,7 +343,7 @@ export default function ModalAsistenciaCurso({
             <button
               type="button"
               onClick={handleSave}
-              disabled={saving || students.length === 0 || !isReasonValid || (isReasonRequired && trimmedReason.length === 0)}
+              disabled={loading || !!error || saving || students.length === 0 || !isReasonValid || (isReasonRequired && trimmedReason.length === 0)}
               className="px-4 py-2 rounded-lg bg-accent text-white text-xs font-bold hover:bg-accent/90 transition-all flex items-center gap-1.5 shadow-xs disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             >
               {saving ? (

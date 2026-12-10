@@ -105,3 +105,6 @@ En el PUT, el cuerpo debe traer la lista completa de matrículas activas, sin du
 ## Pendientes
 - [ ] R2 en la vista de asistencia: `vistaAsistenciaDocente` todavía llama a `teacherAttendanceService` e importa tipos `*Api.ts`. Falta extraer un hook. Aún no hay issue.
 - [ ] Foco del `Modal` compartido (`@/components/ui/Modal`): no atrapa el foco ni lo devuelve al botón que lo abrió. Es compartido con otros módulos y no se modificó.
+
+## Lecturas del lector (FRONT #184)
+Bajo el selector de sesión, `TarjetaLecturasLector` muestra intentos, fallos y p95 de la sesión con los chips «Cumple KPI» / «Fuera de KPI» (`GET /v1/teacher/section-courses/{sc}/attendance/metrics?scheduleId=&date=`, acción `attendanceMetrics.read`). Un 409 de sesión no abierta es informativo; 403, 404 y red muestran error con «Reintentar». Detalle, R3 y mocks en `docs/modulos/admin-dispositivos-asistencia.md`.

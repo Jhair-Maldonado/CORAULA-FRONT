@@ -84,6 +84,10 @@ export const ACTION_ROLES = {
   'conversation.supervise': [A],
   /** Aceptar la política de uso (FRONT #200, RFC-027): solo el personal institucional; apoderado y alumno nunca la ven. */
   'usagePolicy.accept': [A, D, DO],
+  /** Dispositivos de asistencia (FRONT #184): listar, emparejar y revocar, solo ADMINISTRADOR. */
+  'attendanceDevice.manage': [A],
+  /** Métricas de lecturas del lector en la sesión de asistencia (FRONT #184), solo DOCENTE dueño del curso. */
+  'attendanceMetrics.read': [DO],
 } as const satisfies Record<string, readonly BackendRole[]>;
 
 /** Nombre de una acción del catálogo. */
@@ -186,6 +190,12 @@ export const ACTION_ENDPOINTS: Record<Action, readonly ActionEndpoint[] | { pref
     { metodo: 'GET', ruta: '/api/v1/me/usage-policy' },
     { metodo: 'POST', ruta: '/api/v1/me/usage-policy/acceptance' },
   ],
+  'attendanceDevice.manage': [
+    ep('GET', '/attendance-devices'),
+    ep('POST', '/attendance-devices'),
+    ep('POST', '/attendance-devices/{id}/revoke'),
+  ],
+  'attendanceMetrics.read': [{ metodo: 'GET', ruta: '/api/v1/teacher/section-courses/{id}/attendance/metrics' }],
 };
 
 /** Datos de sesión que `canWithSession` necesita (subconjunto de AuthContext). */

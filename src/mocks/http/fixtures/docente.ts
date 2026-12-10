@@ -309,6 +309,28 @@ export const docenteRoutes: MockRoute[] = [
     },
   },
   {
+    // Réplica de SimulatedAttendanceMetricsController (horario 401: 12 lecturas fuera de meta; 402: sin lecturas; otros: lecturas dentro de meta): 400 de parámetros, 403 si el curso no es del docente, 404 si el horario no es del curso,
+    // 409 ATTENDANCE_SESSION_CLOSED si la fecha no tiene clase. Las cifras son ficticias y dependen del horario para cubrir los tres casos.
+    method: 'GET', pattern: '/v1/teacher/section-courses/:sectionCourseId/attendance/metrics', roles: DOCENTE,
+    handler: request => {
+      const { store, query, params } = request;
+      const scheduleId = positiveInt(query.scheduleId);
+      const sectionCourseId = positiveInt(params.sectionCourseId);
+      if (scheduleId === null || sectionCourseId === null || !isDay(query.date)) return fail(400, 'Se requiere curso, horario y fecha', 'VALIDATION_ERROR');
+      const teacher = teacherOf(request);
+      const sc = store.sectionCourses.find(x => x.id === sectionCourseId && x.active);
+      if (!teacher || !sc || sc.teacherId !== teacher.id) return fail(403, 'No tienes permiso para este recurso.');
+      if (sc.scheduleId !== scheduleId) return fail(404, 'Sesión no disponible');
+      if (!hasSession(store, query.date)) return fail(409, 'La sesión no está abierta', 'ATTENDANCE_SESSION_CLOSED');
+      const base = { scheduleId, date: query.date };
+      switch (scheduleId % 3) {
+        case 2: return ok({ ...base, attempts: 12, failures: 1, failurePercent: 8.3, failureTargetMet: false, latencyP95Ms: 1200, latencyTargetMet: true });
+        case 1: return ok({ ...base, attempts: 48, failures: 0, failurePercent: 0, failureTargetMet: true, latencyP95Ms: 850, latencyTargetMet: true });
+        default: return ok({ ...base, attempts: 0, failures: 0, failurePercent: null, failureTargetMet: null, latencyP95Ms: null, latencyTargetMet: null });
+      }
+    },
+  },
+  {
     method: 'PUT', pattern: '/v1/teacher/courses/:sectionCourseId/attendance/:scheduleId', roles: DOCENTE,
     handler: request => {
       const { store, query, params, body } = request;

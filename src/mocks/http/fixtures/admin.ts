@@ -545,6 +545,42 @@ const academicRoutes: MockRoute[] = [
     },
   },
   {
+    // Réplica de ManagementAttendanceDevicesController: lista completa (incluye revocados), sin paginar.
+    method: 'GET', pattern: '/v1/management/attendance-devices', roles: ADMIN_ONLY,
+    handler: ({ store }) => ok(store.attendanceDevices.map(d => ({ ...d }))),
+  },
+  {
+    // 400 de validación antes que el 404 de la sección. El código es ficticio y evidente (MOCK-...); no se registra en ninguna parte.
+    method: 'POST', pattern: '/v1/management/attendance-devices', roles: ADMIN_ONLY,
+    handler: ({ store, body }) => {
+      const { sectionId, name } = asObject(body);
+      const text = typeof name === 'string' ? name.trim() : '';
+      const section = typeof sectionId === 'number' && Number.isSafeInteger(sectionId) && sectionId > 0 ? sectionId : null;
+      if (section === null || text.length < 1 || text.length > 100) return fail(400, 'Solicitud de dispositivo inválida.', 'VALIDATION_ERROR');
+      if (!store.sections.some(s => s.id === section && s.active)) return fail(404, 'Sección no disponible', 'RESOURCE_NOT_FOUND');
+      const device = {
+        id: store.nextId(), sectionId: section, name: text, state: 'ACTIVE' as const, pairedBy: 1,
+        pairedAt: store.now().toISOString(), revokedAt: null, lastHeartbeat: null, online: false,
+      };
+      store.attendanceDevices.push(device);
+      return ok({ device: { ...device }, deviceToken: `MOCK-TOKEN-NO-REAL-${device.id}` }, 201, { 'Cache-Control': 'no-store' });
+    },
+  },
+  {
+    // Idempotente: revocar uno ya revocado responde 204 sin cambiar la fecha original.
+    method: 'POST', pattern: '/v1/management/attendance-devices/:id/revoke', roles: ADMIN_ONLY,
+    handler: ({ store, params }) => {
+      const device = store.attendanceDevices.find(d => d.id === positiveInt(params.id));
+      if (!device) return fail(404, 'Dispositivo no disponible', 'RESOURCE_NOT_FOUND');
+      if (device.state === 'ACTIVE') {
+        device.state = 'REVOKED';
+        device.revokedAt = store.now().toISOString();
+        device.online = false;
+      }
+      return { status: 204 };
+    },
+  },
+  {
     // Es POST (no PATCH) y la revisión es irreversible. Como @Valid: el cuerpo se valida (400) antes de buscar la alerta (404); revisada = 409.
     method: 'POST', pattern: '/v1/management/security-alerts/:id/review', roles: ADMIN_ONLY,
     handler: ({ store, params, body }) => {

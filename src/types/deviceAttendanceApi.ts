@@ -7,6 +7,15 @@ import type { AttendanceDeviceResponse } from '@/types/attendanceDevicesApi';
 /** Respuesta de `POST /api/v1/devices/heartbeat`: el mismo `AttendanceDeviceView` que lista la Dirección. */
 export type DeviceHeartbeatResponse = AttendanceDeviceResponse;
 
+/** Respuesta de POST /api/v1/devices/attendance/session, sin cuerpo. */
+export type DeviceAttendanceSession = { open: false } | {
+  open: true;
+  scheduleId: number;
+  courseName: string;
+  startsAt: string;
+  endsAt: string;
+};
+
 export type DeviceCaptureResultApi = 'SUCCESS' | 'FAILURE';
 export type DeviceAttendanceStatusApi = 'PRESENTE' | 'TARDANZA';
 
@@ -33,6 +42,6 @@ export interface DeviceCaptureResponse {
 /**
  * Clasificación de un error del canal del dispositivo. Nunca se muestra el `message` del backend.
  * unauthorized: 401 (credencial inválida o revocada); scope: 403 (código ajeno o de otra sección); closed: 409 ATTENDANCE_SESSION_CLOSED;
- * duplicate: 409 ATTENDANCE_ALREADY_RECORDED; invalid: 400 o validación local; network: sin respuesta; server: cualquier otro.
+ * duplicate: 409 ATTENDANCE_ALREADY_RECORDED; invalid: 400 o validación local; network: sin respuesta; rateLimited: 429; server: cualquier otro.
  */
-export type DeviceErrorKind = 'unauthorized' | 'scope' | 'closed' | 'duplicate' | 'invalid' | 'network' | 'server';
+export type DeviceErrorKind = 'unauthorized' | 'scope' | 'closed' | 'duplicate' | 'invalid' | 'network' | 'rateLimited' | 'server';

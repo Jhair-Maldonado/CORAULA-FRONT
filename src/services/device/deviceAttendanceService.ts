@@ -2,7 +2,7 @@ import axios, { isAxiosError } from 'axios';
 import deviceHttpClient from '@/services/device/deviceHttpClient';
 import { DeviceTokenMissingError } from '@/services/device/deviceTokenStore';
 import { DEVICE_STUDENT_CODE_MAX } from '@/config/deviceConfig';
-import type { DeviceCaptureRequest, DeviceCaptureResponse, DeviceErrorKind, DeviceHeartbeatResponse } from '@/types/deviceAttendanceApi';
+import type { DeviceAttendanceSession, DeviceCaptureRequest, DeviceCaptureResponse, DeviceErrorKind, DeviceHeartbeatResponse } from '@/types/deviceAttendanceApi';
 
 const BASE = '/v1/devices';
 
@@ -23,6 +23,18 @@ const isNonNegativeInt = (value: unknown): value is number => typeof value === '
  * `message` o el cuerpo del backend nunca se muestran.
  */
 export const deviceAttendanceService = {
+  /** Clase abierta de la sección del dispositivo. Nunca recibe un horario del llamador. */
+  async session(signal?: AbortSignal): Promise<DeviceAttendanceSession> {
+    const { data } = await deviceHttpClient.post<DeviceAttendanceSession>(`${BASE}/attendance/session`, undefined, { signal });
+    if (data?.open === false) return { open: false };
+    if (data?.open !== true || !isPositiveInt(data.scheduleId)
+      || typeof data.courseName !== 'string' || !data.courseName.trim()
+      || typeof data.startsAt !== 'string' || !Number.isFinite(Date.parse(data.startsAt))
+      || typeof data.endsAt !== 'string' || !Number.isFinite(Date.parse(data.endsAt))) {
+      throw new Error('Respuesta de sesión inválida.');
+    }
+    return data;
+  },
   /** Latido: confirma que el lector sigue vivo y devuelve su estado. `POST /v1/devices/heartbeat` (sin cuerpo). Esperado cada 30 s. */
   async heartbeat(signal?: AbortSignal): Promise<DeviceHeartbeatResponse> {
     return (await deviceHttpClient.post<DeviceHeartbeatResponse>(`${BASE}/heartbeat`, undefined, { signal })).data;
@@ -62,9 +74,22 @@ export function deviceErrorKind(error: unknown): DeviceErrorKind {
   const status = error.response.status;
   const code = (error.response.data as { code?: unknown } | null | undefined)?.code;
   if (status === 401) return 'unauthorized';
+  if (status === 429) return 'rateLimited';
   if (status === 403) return 'scope';
   if (status === 400) return 'invalid';
   if (status === 409 && code === 'ATTENDANCE_SESSION_CLOSED') return 'closed';
   if (status === 409 && code === 'ATTENDANCE_ALREADY_RECORDED') return 'duplicate';
   return 'server';
+}
+
+/** Retry-After admite segundos o fecha HTTP. Sin cabecera válida se aplica una espera conservadora de 60 s. */
+export function deviceRetryAfterMs(error: unknown, now = Date.now()): number {
+  const raw = isAxiosError(error) ? error.response?.headers?.['retry-after'] : undefined;
+  if (raw !== undefined && raw !== null) {
+    const value = String(raw).trim();
+    if (/^\d+$/.test(value) && Number.isFinite(Number(value))) return Number(value) * 1000;
+    const deadline = Date.parse(value);
+    if (Number.isFinite(deadline)) return Math.max(0, deadline - now);
+  }
+  return 60_000;
 }

@@ -15,6 +15,10 @@ endpoints:
   - metodo: POST
     ruta: /api/v1/devices/attendance/captures
     dispositivo: true
+# Extensión de FRONT #230 según el contrato BACK #213 proporcionado; sin roles de usuario.
+  - metodo: POST
+    ruta: /api/v1/devices/attendance/session
+    dispositivo: true
   - metodo: POST
     ruta: /api/v1/devices/heartbeat
     dispositivo: true

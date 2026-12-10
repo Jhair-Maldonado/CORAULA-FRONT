@@ -1,6 +1,7 @@
 // Canal del dispositivo (/v1/devices/**, FRONT #183): réplica de DeviceAttendanceController. Rutas sin roles: se autentican con
 // `X-Device-Token` (43 caracteres), no con el JWT de usuario. Todos los datos son ficticios.
 import { DEVICE_MOCK_SCHEDULE_ID } from '@/config/deviceConfig';
+import type { DeviceAttendanceSession } from '@/types/deviceAttendanceApi';
 import { asObject, fail, ok, type MockRoute } from '../mockHttp';
 import { mockDeviceToken, type MockStore } from './shared';
 
@@ -16,8 +17,18 @@ export const MOCK_DEVICE_STUDENT_CODES = {
 /** Códigos de la sección del lector simulado que sí pueden registrarse. */
 const REGISTRABLE = new Set<string>([MOCK_DEVICE_STUDENT_CODES.present, MOCK_DEVICE_STUDENT_CODES.late]);
 
-/** Capturas aceptadas por almacén: `${deviceId}|${código}` (un alumno se registra una sola vez por sesión). */
+/** Capturas aceptadas por almacén: `${deviceId}|${scheduleId}|${código}`. */
 const recorded = new WeakMap<MockStore, Set<string>>();
+
+/** Estado de sesión por almacén para fixtures y pruebas, sin controles en la pantalla real. */
+const sessions = new WeakMap<MockStore, DeviceAttendanceSession>();
+export function setMockDeviceSession(store: MockStore, session: DeviceAttendanceSession): void {
+  sessions.set(store, session);
+}
+export const MOCK_DEVICE_OPEN_SESSION: DeviceAttendanceSession & { open: true } = {
+  open: true, scheduleId: DEVICE_MOCK_SCHEDULE_ID, courseName: 'Matemática',
+  startsAt: '2026-12-10T13:00:00Z', endsAt: '2026-12-10T14:30:00Z',
+};
 
 /** Dispositivo ACTIVE cuyo código coincide con la cabecera; undefined si falta, es otro o está revocado (401 sin code). */
 function authenticate(store: MockStore, headers: Record<string, string>) {
@@ -29,6 +40,13 @@ function authenticate(store: MockStore, headers: Record<string, string>) {
 const unauthorized = () => fail(401, 'Se requiere autenticación.');
 
 export const deviceRoutes: MockRoute[] = [
+  {
+    method: 'POST', pattern: '/v1/devices/attendance/session',
+    handler: ({ store, headers }) => {
+      if (!authenticate(store, headers)) return unauthorized();
+      return ok(sessions.get(store) ?? MOCK_DEVICE_OPEN_SESSION);
+    },
+  },
   {
     // Sin cuerpo. Responde el AttendanceDeviceView con el latido y `online` actualizados.
     method: 'POST', pattern: '/v1/devices/heartbeat',
@@ -53,11 +71,12 @@ export const deviceRoutes: MockRoute[] = [
         && (result === 'SUCCESS' || result === 'FAILURE')
         && typeof latencyMs === 'number' && Number.isSafeInteger(latencyMs) && latencyMs >= 0;
       if (!valid) return fail(400, 'Solicitud de captura inválida.', 'VALIDATION_ERROR');
-      if (scheduleId !== DEVICE_MOCK_SCHEDULE_ID || code === MOCK_DEVICE_STUDENT_CODES.closed) {
+      const session = sessions.get(store) ?? MOCK_DEVICE_OPEN_SESSION;
+      if (!session.open || scheduleId !== session.scheduleId || code === MOCK_DEVICE_STUDENT_CODES.closed) {
         return fail(409, 'La sesión de asistencia no está abierta.', 'ATTENDANCE_SESSION_CLOSED');
       }
       if (!REGISTRABLE.has(code) && code !== MOCK_DEVICE_STUDENT_CODES.duplicate) return fail(403, 'No tienes permiso para este recurso.');
-      const key = `${device.id}|${code}`;
+      const key = `${device.id}|${scheduleId}|${code}`;
       const seen = recorded.get(store) ?? new Set<string>();
       recorded.set(store, seen);
       if (code === MOCK_DEVICE_STUDENT_CODES.duplicate || seen.has(key)) {

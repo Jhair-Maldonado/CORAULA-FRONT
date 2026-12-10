@@ -24,11 +24,12 @@ Pantalla del celular que actúa como lector biométrico **simulado** de un aula:
 |---|---|---|
 | Nombre del dispositivo | `AttendanceDeviceView.name` | `POST /api/v1/devices/heartbeat` |
 | Estado «Listo» / «Sin conexión» | éxito o fallo del latido (el cliente no usa `online`) | `POST /api/v1/devices/heartbeat` |
+| Curso y horario de Lima; «No hay clase abierta» | `open`, `scheduleId`, `courseName`, `startsAt`, `endsAt` | `POST /api/v1/devices/attendance/session` |
 | «Registrado · 08:05» | `status` (`PRESENTE`) y `recordedAt` en America/Lima | `POST /api/v1/devices/attendance/captures` |
 | «Registrado con tardanza · 08:05» | `status` (`TARDANZA`) y `recordedAt` | `POST /api/v1/devices/attendance/captures` |
 | «No reconocido, intente de nuevo» | `result = FAILURE` | `POST /api/v1/devices/attendance/captures` |
 | «Ya estaba registrado» | 409 `ATTENDANCE_ALREADY_RECORDED` | captura |
-| «No hay clase abierta en este momento» | 409 `ATTENDANCE_SESSION_CLOSED` | captura |
+| «No hay clase abierta» | 409 `ATTENDANCE_SESSION_CLOSED` | captura |
 | «Código no reconocido en esta aula» | 403 (sin `code`) | captura |
 | «Este lector fue revocado» | 401 | latido o captura |
 | Nombre del alumno | no se muestra (D6, privacidad de menores) | n/a |
@@ -38,8 +39,10 @@ Pantalla del celular que actúa como lector biométrico **simulado** de un aula:
 - Credencial en `X-Device-Token`, formato `^[A-Za-z0-9_-]{43}$`; no caduca ni rota. Dos cabeceras o credencial revocada: 401.
 - CORS: solo `POST`/`OPTIONS` con `X-Device-Token`, `Content-Type`, `Accept`. No se envía `Authorization` ni `Idempotency-Key`; `withCredentials: false`.
 - Latido sin cuerpo cada 30 s (en línea si el último tiene <= 90 s).
-- Captura `{scheduleId > 0, studentCode 1..50, result SUCCESS|FAILURE, latencyMs >= 0}` con lista blanca en el servicio. Sin límite de tasa en el backend.
-- La matriz de permisos ya tiene ambas rutas con `dispositivo: true`; no cambia (ver `docs/permisos.md`).
+- Sesión sin cuerpo mediante `deviceHttpClient`: `{open:false}` o `{open:true,scheduleId,courseName,startsAt,endsAt}`. Consulta inicial y manual, sin sondeo ni reintentos automáticos. Registrar queda bloqueado si no hay clase o falla la consulta. Un 401 reutiliza la revocación; un 429 bloquea nuevas consultas hasta `Retry-After` (segundos o fecha HTTP; 60 s si falta o es inválido). Al finalizar la espera no se envía ninguna petición.
+- Justo antes de enviar la captura, tras la lectura simulada, se revalida la sesión. Si cambia `scheduleId`, se actualizan curso y horario, se conserva el código y se pide pulsar Registrar de nuevo. Si cierra o la captura devuelve 409 `ATTENDANCE_SESSION_CLOSED`, se muestra «No hay clase abierta», sin reenviar la captura. Un candado síncrono cubre lectura, revalidación y envío frente al doble toque.
+- Captura `{scheduleId > 0, studentCode 1..50, result SUCCESS|FAILURE, latencyMs >= 0}` con lista blanca en el servicio.
+- El fixture local de permisos incorpora sesión, latido y captura con `dispositivo: true`, sin roles de usuario (ver `docs/permisos.md`). La entrada de sesión sigue el contrato BACK #213 proporcionado.
 
 ## Decisiones
 - **D1** Credencial en `localStorage` con la clave `coraula.device`; se borra con 401 y con «Olvidar este dispositivo»; nunca en URL, consola, mensajes ni eventos. El cierre de sesión de usuario no la toca y olvidar el dispositivo no toca la sesión de usuario.
@@ -52,7 +55,7 @@ Pantalla del celular que actúa como lector biométrico **simulado** de un aula:
 - **D7** `headers()` en `next.config.mjs` solo para `/dispositivo`: `Cache-Control: no-store`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`, `Permissions-Policy: camera=()`. Coordinado con FRONT #219 (cabeceras globales): no debe sobrescribirlas para esta ruta.
 - **D8** Latido a 30 s con pausa si la pestaña está oculta (se cancela el latido en curso), latido inmediato al volver visible y con el evento `online`, retroceso 30 s y luego 60 s (tope), banner «Sin conexión» y Wake Lock opcional sin error si el navegador no lo soporta.
 - **D9** Sin sesión de usuario: `deviceHttpClient` no lleva los interceptores de usuario (no `Authorization`, no `auth:unauthorized`, no eventos de contraseña ni de política).
-- **D10** Captura real bloqueada por el backend de sesión vigente (ver pendientes). Defensa en profundidad: `useDeviceCapture` comprueba además que el modo sea MOCK, así que fuera de MOCK no se envía aunque llegue un `scheduleId` por prop (la prop de `VistaLectorDispositivo` es solo para pruebas, `@internal`). Fuera de MOCK no hay `scheduleId`: la pantalla avisa «La captura aún no está disponible en este lector» y no envía capturas.
+- **D10 (FRONT #230 / BACK #213)** El horario solo procede de la consulta autenticada de sesión. Se eliminan las props de horario y la restricción provisional a MOCK; ningún horario ficticio se resuelve en el flujo real. El fixture mantiene `DEVICE_MOCK_SCHEDULE_ID` y `MOCK_DEVICE_OPEN_SESSION`, con curso Matemática de 08:00 a 09:30 en Lima. Las pruebas pueden cambiar la sesión del almacén con `setMockDeviceSession`.
 - **D11** La biometría simulada es la excepción aprobada de R9 (RFC-025); la pantalla siempre avisa «Simulación: no se lee ninguna huella».
 
 ## MOCK
@@ -70,7 +73,6 @@ Con `result = FAILURE` responde 200 con `attendanceId` y `status` nulos. Sin cre
 Residuales del backend (a gestionar en el repositorio del backend):
 - **R1 (alto)**: `result` lo decide el cliente. La tasa de rechazo es una simulación y el backend no puede verificarla.
 - **R2 (alto)**: el token portador no caduca ni rota y no hay alerta de uso anómalo. Quien lo copia puede latir y capturar hasta que la Dirección revoque el dispositivo (#184).
-- **R3 (medio)**: sin límite de tasa en `/api/v1/devices/**`.
 - **R4 (medio)**: enumeración de códigos de alumno y de horarios por la diferencia entre 403 y 200/409.
 
 Del frontend:
@@ -88,5 +90,5 @@ curl -I https://<preview>.vercel.app/dispositivo/x
 ```
 Para FRONT #219: si añade una regla global de cabeceras, no debe sobrescribir las de `/dispositivo` (la última regla que coincide gana) y debe considerar `frame-ancestors 'none'` en la CSP.
 
-## Pendientes
-- [ ] TODO(BACK #213), seguimiento en FRONT #230: falta un endpoint del canal `/api/v1/devices/**` que entregue al lector el `scheduleId` vigente de su sección. Hasta entonces la captura solo funciona en MOCK (`resolveDeviceScheduleId` en `src/config/deviceConfig.ts`).
+## Verificación de FRONT #230
+`tests/deviceReader.test.tsx` cubre consulta sin cuerpo y credencial aislada, clase abierta/cerrada, reconsulta manual, 401 y 429 en consulta inicial/revalidación/captura, `Retry-After`, cambio de horario, doble toque y cierre entre consulta y captura. Se mantienen las pruebas de emparejamiento, activación y latidos. La verificación con fixtures no acredita integración con el backend real.

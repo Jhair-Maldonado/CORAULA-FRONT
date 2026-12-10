@@ -1,24 +1,19 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { toCaptureErrorView, toCaptureView, type CaptureView } from '@/adapters/deviceAttendanceAdapter';
-import { APP_MODE, type AppMode } from '@/config/appConfig';
+import { toCaptureErrorView, toCaptureView, toSessionErrorMessage, type CaptureView } from '@/adapters/deviceAttendanceAdapter';
 import { DEVICE_READ_MAX_MS, DEVICE_READ_MIN_MS, DEVICE_RESULT_MS, DEVICE_STUDENT_CODE_MAX } from '@/config/deviceConfig';
-import { deviceAttendanceService, deviceErrorKind, isDeviceRequestCanceled } from '@/services/device/deviceAttendanceService';
+import { deviceAttendanceService, deviceErrorKind, deviceRetryAfterMs, isDeviceRequestCanceled } from '@/services/device/deviceAttendanceService';
 import { deviceTokenStore } from '@/services/device/deviceTokenStore';
+import type { DeviceAttendanceSession } from '@/types/deviceAttendanceApi';
 
 export type CapturePhase = 'idle' | 'reading' | 'result';
+export type DeviceSessionPhase = 'loading' | 'open' | 'closed' | 'error';
 
 export interface UseDeviceCaptureOptions {
-  /** Bloque del horario con la sesión vigente; `null` si no hay (fuera de MOCK): no se envía ninguna captura. */
-  scheduleId: number | null;
-  /** Probabilidad (0 a 1) de que la lectura simulada resulte rechazada. */
   rejectionRate: number;
-  /** El backend respondió 401 a una captura: el dispositivo quedó revocado. */
   onRevoked: () => void;
-  /** Solo para pruebas. Modo de ejecución contra el que se comprueba que la captura exista (por defecto, el real). */
-  mode?: AppMode;
-  /** Solo para pruebas. */
+  /** Solo para pruebas de la lectura simulada. */
   random?: () => number;
   now?: () => number;
 }
@@ -26,53 +21,121 @@ export interface UseDeviceCaptureOptions {
 export interface UseDeviceCapture {
   phase: CapturePhase;
   view: CaptureView | null;
-  /** Hay una sesión contra la que registrar. Si es falso la pantalla muestra «La captura aún no está disponible en este lector». */
   available: boolean;
-  capture: (studentCode: string) => Promise<void>;
+  session: DeviceAttendanceSession | null;
+  sessionPhase: DeviceSessionPhase;
+  sessionMessage: string;
+  retrySeconds: number;
+  refreshSession: () => Promise<void>;
+  capture: (studentCode: string) => Promise<boolean>;
 }
 
 const clock = () => performance.now();
 
 /**
- * Lectura simulada y captura (FRONT #183). Un candado síncrono (`useRef`) impide un segundo envío mientras hay una lectura en
- * curso, aunque React aún no haya deshabilitado el botón. La lectura dura 800 a 1800 ms; ese tiempo, medido con `performance.now()`,
- * es el `latencyMs` enviado. Sin reintento automático: un fallo se muestra y la persona decide. El resultado se limpia a los 4 s.
- * SECURITY: ningún mensaje contiene el código del alumno ni la credencial.
- * TODO(BACK #213): `scheduleId` solo existe en MOCK; falta el endpoint que entregue la sesión vigente al lector.
+ * Consulta inicial y manual, lectura simulada y revalidación justo antes del envío (FRONT #230).
+ * Un candado síncrono cubre consulta, lectura y captura. Ningún fallo reenvía ni reconsulta automáticamente.
+ * El horario procede exclusivamente del canal del dispositivo, también en MOCK.
  */
-export function useDeviceCapture({ scheduleId, rejectionRate, onRevoked, mode = APP_MODE, random = Math.random, now = clock }: UseDeviceCaptureOptions): UseDeviceCapture {
+export function useDeviceCapture({ rejectionRate, onRevoked, random = Math.random, now = clock }: UseDeviceCaptureOptions): UseDeviceCapture {
   const [phase, setPhase] = useState<CapturePhase>('idle');
   const [view, setView] = useState<CaptureView | null>(null);
-  // DECISION(#183): defensa en profundidad de D10. Mientras no exista el endpoint de sesión vigente (TODO(BACK #213)),
-  // fuera de MOCK no se envía ninguna captura aunque el llamador entregue un `scheduleId`.
-  const available = scheduleId !== null && mode === 'MOCK';
+  const [session, setSession] = useState<DeviceAttendanceSession | null>(null);
+  const [sessionPhase, setSessionPhase] = useState<DeviceSessionPhase>('loading');
+  const [sessionMessage, setSessionMessage] = useState('Consultando clase...');
+  const [retrySeconds, setRetrySeconds] = useState(0);
+  const currentSession = useRef<DeviceAttendanceSession | null>(null);
+  const sessionReady = useRef(false);
   const lock = useRef(false);
-  const alive = useRef(true);
+  const alive = useRef(false);
+  const retryDeadline = useRef(0);
+  const revoke = useRef(onRevoked);
+  useEffect(() => { revoke.current = onRevoked; }, [onRevoked]);
   const controller = useRef<AbortController | null>(null);
-  const timers = useRef<{ read?: ReturnType<typeof setTimeout>; result?: ReturnType<typeof setTimeout> }>({});
+  const timers = useRef<{ read?: ReturnType<typeof setTimeout>; result?: ReturnType<typeof setTimeout>; retry?: ReturnType<typeof setTimeout> }>({});
+
+  const applySession = useCallback((next: DeviceAttendanceSession) => {
+    currentSession.current = next;
+    sessionReady.current = next.open;
+    setSession(next);
+    setSessionPhase(next.open ? 'open' : 'closed');
+    setSessionMessage(next.open ? '' : 'No hay clase abierta');
+  }, []);
+
+  const sessionError = useCallback((error: unknown, sentToken: string | null) => {
+    sessionReady.current = false;
+    currentSession.current = null;
+    setSession(null);
+    setSessionPhase('error');
+    const kind = deviceErrorKind(error);
+    setSessionMessage(toSessionErrorMessage(kind));
+    if (kind === 'unauthorized' && deviceTokenStore.clearIfMatches(sentToken)) revoke.current();
+    if (kind === 'rateLimited') {
+      const delay = deviceRetryAfterMs(error);
+      retryDeadline.current = Date.now() + delay;
+      clearTimeout(timers.current.retry);
+      const tick = () => {
+        if (!alive.current) return;
+        const remaining = Math.max(0, Math.ceil((retryDeadline.current - Date.now()) / 1000));
+        setRetrySeconds(remaining);
+        // Solo actualiza la espera visible; nunca hace peticiones.
+        if (remaining > 0) timers.current.retry = setTimeout(tick, Math.min(1000, retryDeadline.current - Date.now()));
+      };
+      tick();
+    }
+  }, []);
+
+  const refreshSession = useCallback(async () => {
+    if (!alive.current || lock.current || Date.now() < retryDeadline.current) return;
+    lock.current = true;
+    sessionReady.current = false;
+    setSessionPhase('loading');
+    setSessionMessage('Consultando clase...');
+    setView(null);
+    setPhase('idle');
+    clearTimeout(timers.current.result);
+    const ctl = new AbortController();
+    controller.current = ctl;
+    const sentToken = deviceTokenStore.current();
+    try {
+      const next = await deviceAttendanceService.session(ctl.signal);
+      if (!alive.current || ctl.signal.aborted) return;
+      if (sentToken !== deviceTokenStore.current()) throw new Error('La credencial cambió.');
+      applySession(next);
+    } catch (error) {
+      if (alive.current && !ctl.signal.aborted && !isDeviceRequestCanceled(error)) sessionError(error, sentToken);
+    } finally {
+      if (controller.current === ctl) { lock.current = false; controller.current = null; }
+    }
+  }, [applySession, sessionError]);
 
   useEffect(() => {
     alive.current = true;
+    void refreshSession();
     const pending = timers.current;
     return () => {
       alive.current = false;
       controller.current?.abort();
+      controller.current = null;
+      lock.current = false;
       clearTimeout(pending.read);
       clearTimeout(pending.result);
+      clearTimeout(pending.retry);
     };
-  }, []);
+  }, [refreshSession]);
 
   const capture = useCallback(async (rawCode: string) => {
-    if (!available || scheduleId === null || lock.current) return;
+    const displayed = currentSession.current;
+    if (!alive.current || !sessionReady.current || !displayed?.open || lock.current || Date.now() < retryDeadline.current) return false;
     const studentCode = rawCode.trim();
     const show = (next: CaptureView) => {
-      if (!alive.current) return;
+      if (!alive.current) return false;
       setView(next);
       setPhase('result');
       clearTimeout(timers.current.result);
       timers.current.result = setTimeout(() => { setPhase('idle'); setView(null); }, DEVICE_RESULT_MS);
     };
-    if (studentCode.length < 1 || studentCode.length > DEVICE_STUDENT_CODE_MAX) { show(toCaptureErrorView('invalid')); return; }
+    if (studentCode.length < 1 || studentCode.length > DEVICE_STUDENT_CODE_MAX) { show(toCaptureErrorView('invalid')); return false; }
 
     lock.current = true;
     clearTimeout(timers.current.result);
@@ -86,28 +149,41 @@ export function useDeviceCapture({ scheduleId, rejectionRate, onRevoked, mode = 
       await new Promise<void>((resolve) => {
         timers.current.read = setTimeout(resolve, DEVICE_READ_MIN_MS + random() * (DEVICE_READ_MAX_MS - DEVICE_READ_MIN_MS));
       });
-      if (!alive.current) return;
+      if (!alive.current || ctl.signal.aborted) return false;
       const latencyMs = Math.max(0, Math.round(now() - started));
-      // DECISION(#183): el resultado lo decide el cliente según la tasa de rechazo simulada (D5). Ver docs/modulos/dispositivo-lector-simulado.md.
-      const result = random() < rejectionRate ? 'FAILURE' : 'SUCCESS';
-      const response = await deviceAttendanceService.capture({ scheduleId, studentCode, result, latencyMs }, ctl.signal);
-      show(toCaptureView(response));
-    } catch (error) {
-      if (isDeviceRequestCanceled(error) || !alive.current) return;
-      const kind = deviceErrorKind(error);
-      if (kind === 'unauthorized') {
-        // B1: solo se revoca si la credencial guardada es la que llevó la petición; si otra pestaña la reemplazó, se pide repetir la lectura.
-        if (deviceTokenStore.clearIfMatches(sentToken)) { onRevoked(); return; }
-        show(toCaptureErrorView('server'));
-        return;
+      let next: DeviceAttendanceSession;
+      try {
+        next = await deviceAttendanceService.session(ctl.signal);
+      } catch (error) {
+        if (!ctl.signal.aborted && alive.current && !isDeviceRequestCanceled(error)) sessionError(error, sentToken);
+        return false;
       }
+      if (!alive.current || ctl.signal.aborted) return false;
+      if (sentToken !== deviceTokenStore.current()) { sessionError(new Error('La credencial cambió.'), sentToken); return false; }
+      applySession(next);
+      if (!next.open) return false;
+      if (next.scheduleId !== displayed.scheduleId) {
+        setSessionMessage('La clase cambió. Revisa el curso y el horario y pulsa Registrar de nuevo.');
+        return false;
+      }
+      const result = random() < rejectionRate ? 'FAILURE' : 'SUCCESS';
+      const response = await deviceAttendanceService.capture({ scheduleId: next.scheduleId, studentCode, result, latencyMs }, ctl.signal);
+      if (alive.current && !ctl.signal.aborted) { show(toCaptureView(response)); return true; }
+    } catch (error) {
+      if (isDeviceRequestCanceled(error) || !alive.current || ctl.signal.aborted) return false;
+      const kind = deviceErrorKind(error);
+      if (kind === 'closed') { applySession({ open: false }); return false; }
+      if (kind === 'unauthorized' || kind === 'rateLimited') { sessionError(error, sentToken); return false; }
       show(toCaptureErrorView(kind));
     } finally {
-      lock.current = false;
-      controller.current = null;
-      if (alive.current) setPhase(current => (current === 'reading' ? 'idle' : current));
+      if (controller.current === ctl) { lock.current = false; controller.current = null; }
+      if (alive.current && !ctl.signal.aborted) setPhase(current => (current === 'reading' ? 'idle' : current));
     }
-  }, [available, scheduleId, rejectionRate, onRevoked, random, now]);
+    return false;
+  }, [rejectionRate, random, now, applySession, sessionError]);
 
-  return { phase, view, available, capture };
+  return {
+    phase, view, available: sessionPhase === 'open' && retrySeconds === 0,
+    session, sessionPhase, sessionMessage, retrySeconds, refreshSession, capture,
+  };
 }

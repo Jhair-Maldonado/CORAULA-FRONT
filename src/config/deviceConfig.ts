@@ -31,15 +31,5 @@ export function effectiveRejectionRate(requested: number | undefined, mode: AppM
   return requested;
 }
 
-/** Bloque ficticio del horario que usa la captura en MOCK. Solo se consulta con `resolveDeviceScheduleId` en modo MOCK. */
+/** Bloque ficticio usado exclusivamente por los fixtures de MOCK. */
 export const DEVICE_MOCK_SCHEDULE_ID = 9001;
-
-/**
- * Bloque del horario con la sesión vigente del lector.
- * TODO(BACK #213): el backend aún no expone un endpoint del canal /api/v1/devices/** que devuelva el `scheduleId`
- * vigente de la sección del dispositivo. Mientras tanto la captura solo funciona en MOCK; en LOCAL y PRODUCTION devuelve `null` y
- * la pantalla avisa que la captura no está disponible. Ningún `scheduleId` inventado debe llegar al backend real.
- */
-export function resolveDeviceScheduleId(mode: AppMode = APP_MODE): number | null {
-  return mode === 'MOCK' ? DEVICE_MOCK_SCHEDULE_ID : null;
-}

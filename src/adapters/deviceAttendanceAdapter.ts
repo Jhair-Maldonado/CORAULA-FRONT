@@ -50,8 +50,16 @@ export function toCaptureErrorView(kind: DeviceErrorKind): CaptureView {
     case 'scope': return { tone: 'failure', title: 'Código no reconocido en esta aula', time: '' };
     case 'invalid': return { tone: 'failure', title: 'Revise el código del alumno', time: '' };
     case 'network': return { tone: 'failure', title: 'Sin conexión. Intente de nuevo', time: '' };
+    case 'rateLimited': return { tone: 'failure', title: 'Demasiadas solicitudes. Espera antes de consultar de nuevo', time: '' };
     default: return { tone: 'failure', title: 'No se pudo registrar. Intente de nuevo', time: '' };
   }
+}
+
+/** Mensajes de sesión controlados por el frontend, sin propagar detalles del servidor. */
+export function toSessionErrorMessage(kind: DeviceErrorKind): string {
+  if (kind === 'network') return 'No se pudo consultar la clase. Revisa tu conexión y consulta de nuevo.';
+  if (kind === 'rateLimited') return 'Demasiadas solicitudes. Espera antes de consultar de nuevo.';
+  return 'No se pudo consultar la clase. Consulta de nuevo.';
 }
 
 /** Mensaje de un error al activar el dispositivo con un código. */

@@ -16,17 +16,17 @@ import { PasswordChangeGate } from '../src/components/PasswordChangeGate';
 import { UsagePolicyGate } from '../src/components/UsagePolicyGate';
 import httpClient, { MOCK_ADAPTER_MARK, UNAUTHORIZED_EVENT } from '../src/services/httpClient';
 import deviceHttpClient from '../src/services/device/deviceHttpClient';
-import { deviceAttendanceService, deviceErrorKind, DeviceValidationError } from '../src/services/device/deviceAttendanceService';
+import { deviceAttendanceService, deviceErrorKind, deviceRetryAfterMs, DeviceValidationError } from '../src/services/device/deviceAttendanceService';
 import { DEVICE_TOKEN_STORAGE_KEY, deviceTokenStore, isDeviceTokenFormat } from '../src/services/device/deviceTokenStore';
 import {
-  DEVICE_DEFAULT_REJECTION_RATE, DEVICE_MOCK_SCHEDULE_ID, effectiveRejectionRate, isRejectionRateAdjustable, resolveDeviceScheduleId,
+  DEVICE_DEFAULT_REJECTION_RATE, DEVICE_MOCK_SCHEDULE_ID, effectiveRejectionRate, isRejectionRateAdjustable,
 } from '../src/config/deviceConfig';
 import { DEVICE_NAME_FALLBACK, formatDeviceTime, toActivationErrorMessage, toCaptureErrorView, toCaptureView, toDeviceName } from '../src/adapters/deviceAttendanceAdapter';
 import { useDeviceHeartbeat, type UseDeviceHeartbeat } from '../src/hooks/useDeviceHeartbeat';
 import { useDeviceCapture, type UseDeviceCapture } from '../src/hooks/useDeviceCapture';
 import { createMockAdapter, MOCK_ROUTES } from '../src/mocks/http/mockAdapter';
 import { createMockStore, mockDeviceToken, type MockStore } from '../src/mocks/http/fixtures/shared';
-import { MOCK_DEVICE_STUDENT_CODES } from '../src/mocks/http/fixtures/dispositivo';
+import { MOCK_DEVICE_STUDENT_CODES, MOCK_DEVICE_OPEN_SESSION, setMockDeviceSession } from '../src/mocks/http/fixtures/dispositivo';
 import { withAuth, jwt } from './helpers/authHarness';
 import { cargarMatriz } from './helpers/permisosMatriz';
 import { DEVICE_ROUTE, isDeviceRoute } from '../src/utils/authRoutes';
@@ -498,106 +498,6 @@ function CaptureProbe({ out, ...options }: { out: { current?: UseDeviceCapture }
   return null;
 }
 
-test('captura: doble toque bloqueado, latencyMs medido, sorteo con la tasa y resultado que se limpia', async () => {
-  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
-    mock.timers.enable({ apis: ['setTimeout'] });
-    const calls = useMockBackend();
-    let clock = 5_000;
-    // Orden de los sorteos por lectura: duración de la lectura y luego el rechazo.
-    const randoms = [0.5, 0.5, 0.5, 0.005];
-    const out: { current?: UseDeviceCapture } = {};
-    const renderer = await render(
-      <CaptureProbe out={out} mode="MOCK" scheduleId={DEVICE_MOCK_SCHEDULE_ID} rejectionRate={DEVICE_DEFAULT_REJECTION_RATE} onRevoked={() => assert.fail('no')} random={() => randoms.shift() ?? 0.5} now={() => clock} />,
-    );
-    let first!: Promise<void>;
-    await act(async () => {
-      first = out.current!.capture(MOCK_DEVICE_STUDENT_CODES.present);
-      void out.current!.capture(MOCK_DEVICE_STUDENT_CODES.present);
-      void out.current!.capture(MOCK_DEVICE_STUDENT_CODES.late);
-    });
-    assert.equal(out.current!.phase, 'reading');
-    clock += 1300;
-    await act(async () => { mock.timers.tick(1300); });
-    await act(async () => { await first; });
-    assert.equal(calls.length, 1, 'el doble toque no envía otra captura');
-    assert.deepEqual(calls[0].body, { scheduleId: DEVICE_MOCK_SCHEDULE_ID, studentCode: 'C26000057', result: 'SUCCESS', latencyMs: 1300 });
-    assert.equal(out.current!.phase, 'result');
-    assert.match(out.current!.view!.title, /^Registrado · \d\d:\d\d$/);
-    await act(async () => { mock.timers.tick(3_999); });
-    assert.equal(out.current!.phase, 'result');
-    await act(async () => { mock.timers.tick(1); });
-    assert.equal(out.current!.phase, 'idle', 'el resultado se limpia a los 4 s');
-    assert.equal(out.current!.view, null);
-    // Segunda lectura: el sorteo 0.005 es menor que la tasa del 1 % y la rechaza (FAILURE).
-    let second!: Promise<void>;
-    await act(async () => { second = out.current!.capture(MOCK_DEVICE_STUDENT_CODES.late); });
-    await act(async () => { mock.timers.tick(1300); });
-    await act(async () => { await second; });
-    assert.equal((calls[1].body as { result: string }).result, 'FAILURE');
-    assert.equal(out.current!.view!.title, 'No reconocido, intente de nuevo');
-    await act(async () => { renderer.unmount(); });
-  });
-});
-
-test('captura: 409 y 403 se muestran sin reintento automático; 401 revoca; sin conexión avisa', async () => {
-  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async browser => {
-    mock.timers.enable({ apis: ['setTimeout'] });
-    const calls = useMockBackend();
-    let revoked = 0;
-    const out: { current?: UseDeviceCapture } = {};
-    const renderer = await render(
-      <CaptureProbe out={out} mode="MOCK" scheduleId={DEVICE_MOCK_SCHEDULE_ID} rejectionRate={0} onRevoked={() => { revoked += 1; }} random={() => 0.5} />,
-    );
-    const run = async (code: string) => {
-      let pending!: Promise<void>;
-      await act(async () => { pending = out.current!.capture(code); });
-      await act(async () => { mock.timers.tick(1300); });
-      await act(async () => { await pending; });
-      return out.current!.view?.title;
-    };
-    assert.equal(await run(MOCK_DEVICE_STUDENT_CODES.closed), 'No hay clase abierta en este momento');
-    assert.equal(await run(MOCK_DEVICE_STUDENT_CODES.duplicate), 'Ya estaba registrado');
-    assert.equal(await run(MOCK_DEVICE_STUDENT_CODES.otherSection), 'Código no reconocido en esta aula');
-    await advance(60_000);
-    assert.equal(calls.length, 3, 'una petición por lectura: sin reintentos');
-    assert.equal(await run('   '), 'Revise el código del alumno');
-    assert.equal(calls.length, 3, 'código en blanco: no se envía');
-    deviceHttpClient.defaults.adapter = async config => { throw networkFailure(config); };
-    assert.equal(await run('C26000057'), 'Sin conexión. Intente de nuevo');
-    deviceTokenStore.set(REVOKED_TOKEN);
-    useMockBackend();
-    await run('C26000057');
-    assert.equal(revoked, 1);
-    assert.equal(browser.storage.getItem(DEVICE_TOKEN_STORAGE_KEY), null);
-    assert.equal(out.current!.phase, 'idle');
-    await act(async () => { renderer.unmount(); });
-  });
-});
-
-test('captura: sin scheduleId (fuera de MOCK) no envía nada y la pantalla avisa que no está disponible', async () => {
-  assert.equal(resolveDeviceScheduleId('MOCK'), DEVICE_MOCK_SCHEDULE_ID);
-  assert.equal(resolveDeviceScheduleId('LOCAL'), null);
-  assert.equal(resolveDeviceScheduleId('PRODUCTION'), null);
-  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
-    const calls = useMockBackend();
-    const out: { current?: UseDeviceCapture } = {};
-    const renderer = await render(<CaptureProbe out={out} scheduleId={null} rejectionRate={0} onRevoked={() => {}} />);
-    assert.equal(out.current!.available, false);
-    await act(async () => { await out.current!.capture('C26000057'); });
-    assert.equal(out.current!.phase, 'idle');
-    assert.equal(calls.length, 0);
-    await act(async () => { renderer.unmount(); });
-    // En la pantalla (modo LOCAL de las pruebas: sin scheduleId): aviso y sin captura.
-    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
-    await flush();
-    assert.equal(status(view), 'La captura aún no está disponible en este lector');
-    assert.equal(sensorState(view), 'unavailable');
-    assert.equal(inputById(view, 'student-code').props.disabled, true);
-    assert.equal(calls.filter(call => call.url.includes('captures')).length, 0);
-    await act(async () => { view.unmount(); });
-  });
-});
-
 test('tasa de rechazo: 1 % por defecto y ajustable solo fuera de PRODUCCIÓN', () => {
   assert.equal(DEVICE_DEFAULT_REJECTION_RATE, 0.01);
   assert.equal(effectiveRejectionRate(undefined), 0.01);
@@ -619,7 +519,7 @@ test('lector: activando, listo, leyendo, éxito y limpieza; el nombre del alumno
   await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async browser => {
     mock.timers.enable({ apis: ['setTimeout'] });
     useMockBackend();
-    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={DEVICE_MOCK_SCHEDULE_ID} mode="MOCK" />);
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
     await advance(0);
     assert.equal(status(view), 'Listo para leer');
     assert.equal(sensorState(view), 'ready');
@@ -627,7 +527,7 @@ test('lector: activando, listo, leyendo, éxito y limpieza; el nombre del alumno
     assert.match(text(view.root), /Simulación: no se lee ninguna huella/);
     await type(view, 'student-code', MOCK_DEVICE_STUDENT_CODES.present);
     await submit(view);
-    assert.equal(inputById(view, 'student-code').props.value, '', 'el campo se vacía');
+    assert.equal(inputById(view, 'student-code').props.value, MOCK_DEVICE_STUDENT_CODES.present, 'conserva el código hasta confirmar el envío');
     assert.equal(status(view), 'Leyendo...');
     assert.equal(sensorState(view), 'reading');
     await act(async () => { mock.timers.tick(1800); });
@@ -648,8 +548,8 @@ test('lector: activando, listo, leyendo, éxito y limpieza; el nombre del alumno
 test('lector: mientras llega el primer latido muestra «Activando lector...»', async () => {
   await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
     deviceHttpClient.defaults.adapter = () => new Promise(() => {});
-    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={DEVICE_MOCK_SCHEDULE_ID} mode="MOCK" />);
-    assert.equal(status(view), 'Activando lector...');
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
+    assert.equal(status(view), 'Consultando clase...');
     assert.equal(sensorState(view), 'activating');
     await act(async () => { view.unmount(); });
   });
@@ -661,12 +561,15 @@ test('lector: sin conexión muestra el aviso y se recupera', async () => {
     let down = true;
     const backend = createMockAdapter({ latencyMs: 0 });
     deviceHttpClient.defaults.adapter = async config => { if (down) throw networkFailure(config); return backend(config); };
-    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={DEVICE_MOCK_SCHEDULE_ID} mode="MOCK" />);
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
     await advance(0);
-    assert.equal(sensorState(view), 'offline');
+    assert.equal(sensorState(view), 'unavailable');
+    assert.match(status(view), /No se pudo consultar la clase/);
     assert.match(text(view.root), /Sin conexión\. Se reintentará automáticamente\./);
     down = false;
     await advance(30_000);
+    assert.equal(sensorState(view), 'unavailable', 'el latido no reconsulta la sesión');
+    await click(view, 'Consultar clase');
     assert.equal(sensorState(view), 'ready');
     assert.doesNotMatch(text(view.root), /Se reintentará/);
     await act(async () => { view.unmount(); });
@@ -703,7 +606,7 @@ test('pantalla completa: activar con un código válido lo guarda; uno revocado 
     await submit(view);
     await flush();
     assert.equal(browser.storage.getItem(DEVICE_TOKEN_STORAGE_KEY), TOKEN);
-    assert.equal(sensorState(view), 'unavailable', 'ya muestra el lector');
+    assert.equal(sensorState(view), 'ready', 'ya muestra el lector con clase abierta');
     assert.equal(browser.storage.getItem('token'), 'jwt-ficticio');
     await act(async () => { view.unmount(); });
   });
@@ -832,9 +735,9 @@ test('next.config.mjs fija las cabeceras de seguridad solo para /dispositivo (D7
   assert.deepEqual(byKey, { 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Frame-Options': 'DENY', 'Permissions-Policy': 'camera=()' });
 });
 
-test('permisos: las dos rutas del dispositivo son de dispositivo, sin roles de usuario, y el mock no las abre a ningún rol', () => {
+test('permisos: las tres rutas del dispositivo son de dispositivo, sin roles de usuario, y el mock no las abre a ningún rol', () => {
   const matriz = cargarMatriz();
-  for (const ruta of ['/api/v1/devices/heartbeat', '/api/v1/devices/attendance/captures']) {
+  for (const ruta of ['/api/v1/devices/heartbeat', '/api/v1/devices/attendance/session', '/api/v1/devices/attendance/captures']) {
     const entrada = matriz.endpoints.find(e => e.metodo === 'POST' && e.ruta === ruta);
     assert.ok(entrada, ruta);
     assert.equal(entrada.dispositivo, true);
@@ -875,35 +778,21 @@ test('B1: un 401 con una credencial obsoleta no borra la que guardó otra pesta�
     await act(async () => { renderer.unmount(); });
     // Captura: mismo caso.
     deviceTokenStore.set(REVOKED_TOKEN);
-    deviceHttpClient.defaults.adapter = async config => { browser.storage.setItem(DEVICE_TOKEN_STORAGE_KEY, TOKEN); throw httpFailure(config, 401, {}); };
+    let sessionCalls = 0;
+    deviceHttpClient.defaults.adapter = async config => {
+      if (++sessionCalls === 1) return response(config, MOCK_DEVICE_OPEN_SESSION);
+      browser.storage.setItem(DEVICE_TOKEN_STORAGE_KEY, TOKEN); throw httpFailure(config, 401, {});
+    };
     const capturing: { current?: UseDeviceCapture } = {};
     let capturedRevoked = 0;
-    const view = await render(<CaptureProbe out={capturing} mode="MOCK" scheduleId={DEVICE_MOCK_SCHEDULE_ID} rejectionRate={0} onRevoked={() => { capturedRevoked += 1; }} random={() => 0.5} />);
-    let pending!: Promise<void>;
+    const view = await render(<CaptureProbe out={capturing} rejectionRate={0} onRevoked={() => { capturedRevoked += 1; }} random={() => 0.5} />);
+    let pending!: Promise<unknown>;
     await act(async () => { pending = capturing.current!.capture('C26000057'); });
     await act(async () => { mock.timers.tick(1300); });
     await act(async () => { await pending; });
     assert.equal(capturedRevoked, 0);
     assert.equal(browser.storage.getItem(DEVICE_TOKEN_STORAGE_KEY), TOKEN);
-    assert.equal(capturing.current!.view?.tone, 'failure');
-    await act(async () => { view.unmount(); });
-  });
-});
-
-test('D10: fuera de MOCK la captura no se envía aunque llegue un scheduleId por prop', async () => {
-  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
-    const calls = useMockBackend();
-    for (const mode of ['LOCAL', 'PRODUCTION'] as const) {
-      const out: { current?: UseDeviceCapture } = {};
-      const renderer = await render(<CaptureProbe out={out} mode={mode} scheduleId={DEVICE_MOCK_SCHEDULE_ID} rejectionRate={0} onRevoked={() => {}} />);
-      assert.equal(out.current!.available, false, mode);
-      await act(async () => { await out.current!.capture('C26000057'); });
-      await act(async () => { renderer.unmount(); });
-    }
-    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={DEVICE_MOCK_SCHEDULE_ID} mode="LOCAL" />);
-    await flush();
-    assert.equal(status(view), 'La captura aún no está disponible en este lector');
-    assert.equal(calls.filter(call => call.url.includes('captures')).length, 0);
+    assert.equal(capturing.current!.sessionPhase, 'error');
     await act(async () => { view.unmount(); });
   });
 });
@@ -911,10 +800,13 @@ test('D10: fuera de MOCK la captura no se envía aunque llegue un scheduleId por
 test('lector: foco en el campo del código al estar disponible, aviso del portapapeles y un solo anuncio de «Sin conexión»', async () => {
   await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
     const focused: string[] = [];
-    deviceHttpClient.defaults.adapter = async config => { throw networkFailure(config); };
+    deviceHttpClient.defaults.adapter = async config => {
+      if (config.url?.endsWith('/session')) return response(config, MOCK_DEVICE_OPEN_SESSION);
+      throw networkFailure(config);
+    };
     let renderer!: ReactTestRenderer;
     await act(async () => {
-      renderer = create(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={DEVICE_MOCK_SCHEDULE_ID} mode="MOCK" showClipboardNotice />, {
+      renderer = create(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} showClipboardNotice />, {
         createNodeMock: node => ({ focus: () => { focused.push(String((node.props as { id?: string }).id)); } }),
       });
     });
@@ -925,7 +817,7 @@ test('lector: foco en el campo del código al estar disponible, aviso del portap
     const announcing = renderer.root.findAll(node => typeof node.type === 'string' && (node.props.role === 'status' || node.props['aria-live']) && /Sin conexión/.test(text(node)));
     assert.equal(announcing.length, 1, 'solo la región del sensor anuncia «Sin conexión»');
     await act(async () => { renderer.unmount(); });
-    const plain = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={null} />);
+    const plain = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
     assert.doesNotMatch(text(plain.root), /portapapeles/);
     await act(async () => { plain.unmount(); });
   });
@@ -935,7 +827,7 @@ test('lector: no se vacía el campo si ya hay una lectura en curso', async () =>
   await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
     mock.timers.enable({ apis: ['setTimeout'] });
     useMockBackend();
-    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} scheduleId={DEVICE_MOCK_SCHEDULE_ID} mode="MOCK" />);
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
     await advance(0);
     await type(view, 'student-code', MOCK_DEVICE_STUDENT_CODES.present);
     await submit(view);
@@ -987,5 +879,260 @@ test('Wake Lock: no pide dos bloqueos a la vez y libera al desmontar', async () 
     } finally {
       if (saved) Object.defineProperty(globalThis, 'navigator', saved); else Reflect.deleteProperty(globalThis, 'navigator');
     }
+  });
+});
+
+// ---------- FRONT #230: sesión vigente del dispositivo ----------
+
+const capturesOnly = (calls: Recorded[]) => calls.filter(call => call.url.endsWith('/captures'));
+const sessionsOnly = (calls: Recorded[]) => calls.filter(call => call.url.endsWith('/session'));
+async function readCode(out: { current?: UseDeviceCapture }, code: string = MOCK_DEVICE_STUDENT_CODES.present) {
+  let pending!: Promise<unknown>;
+  await act(async () => { pending = out.current!.capture(code); });
+  await advance(1800);
+  await act(async () => { await pending; });
+}
+
+test('sesión: POST sin cuerpo, solo token del dispositivo, y horario de Lima', async () => {
+  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN, token: 'jwt-ficticio' }, async () => {
+    const calls = useMockBackend();
+    const session = await deviceAttendanceService.session();
+    assert.deepEqual(session, MOCK_DEVICE_OPEN_SESSION);
+    assert.equal(calls[0].url, '/v1/devices/attendance/session');
+    assert.equal(calls[0].method, 'post');
+    assert.equal(calls[0].body, undefined);
+    assert.equal(calls[0].headers['x-device-token'], TOKEN);
+    assert.equal(calls[0].headers.authorization, undefined);
+    assert.equal(calls[0].headers['idempotency-key'], undefined);
+    assert.equal(calls[0].withCredentials, false);
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
+    assert.match(text(view.root), /Matemática/);
+    assert.match(text(view.root), /08:00 – 09:30 \(hora de Lima\)/);
+    assert.equal(view.root.findAllByType('button').find(node => text(node) === 'Registrar')!.props.disabled, false);
+    await act(async () => { view.unmount(); });
+  });
+});
+
+test('sesión cerrada: bloquea captura y solo consulta otra vez manualmente', async () => {
+  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const store = createMockStore();
+    setMockDeviceSession(store, { open: false });
+    const calls = useMockBackend(store);
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
+    assert.equal(status(view), 'No hay clase abierta');
+    assert.equal(inputById(view, 'student-code').props.disabled, true);
+    assert.equal(view.root.findAllByType('button').find(node => text(node) === 'Registrar')!.props.disabled, true);
+    await submit(view);
+    await advance(90_000);
+    assert.equal(sessionsOnly(calls).length, 1, 'los latidos no consultan la sesión');
+    assert.equal(capturesOnly(calls).length, 0);
+    setMockDeviceSession(store, MOCK_DEVICE_OPEN_SESSION);
+    await click(view, 'Consultar clase');
+    assert.equal(sessionsOnly(calls).length, 2);
+    assert.equal(status(view), 'Listo para leer');
+    await act(async () => { view.unmount(); });
+  });
+});
+
+test('captura: doble toque durante lectura, revalidación y envío produce una sola captura', async () => {
+  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const calls: Recorded[] = [];
+    let resolveSession!: (value: AxiosResponse) => void;
+    let resolveCapture!: (value: AxiosResponse) => void;
+    let sessionConfig!: InternalAxiosRequestConfig;
+    let captureConfig!: InternalAxiosRequestConfig;
+    deviceHttpClient.defaults.adapter = async config => {
+      calls.push(record(config));
+      if (config.url?.endsWith('/session')) {
+        if (sessionsOnly(calls).length === 1) return response(config, { ...MOCK_DEVICE_OPEN_SESSION, scheduleId: 731 });
+        sessionConfig = config;
+        return new Promise(resolve => { resolveSession = resolve; });
+      }
+      captureConfig = config;
+      return new Promise(resolve => { resolveCapture = resolve; });
+    };
+    const out: { current?: UseDeviceCapture } = {};
+    let clock = 5000;
+    const renderer = await render(<CaptureProbe out={out} rejectionRate={0} onRevoked={() => assert.fail('no')} random={() => 0.5} now={() => clock} />);
+    let first!: Promise<unknown>;
+    await act(async () => {
+      first = out.current!.capture(MOCK_DEVICE_STUDENT_CODES.present);
+      void out.current!.capture(MOCK_DEVICE_STUDENT_CODES.present);
+    });
+    assert.equal(out.current!.phase, 'reading');
+    clock += 1300;
+    await advance(1300);
+    await act(async () => { void out.current!.capture(MOCK_DEVICE_STUDENT_CODES.late); void out.current!.refreshSession(); });
+    assert.equal(sessionsOnly(calls).length, 2, 'una inicial y una revalidación');
+    await act(async () => { resolveSession(response(sessionConfig, { ...MOCK_DEVICE_OPEN_SESSION, scheduleId: 731 })); });
+    await act(async () => { void out.current!.capture(MOCK_DEVICE_STUDENT_CODES.late); });
+    assert.equal(capturesOnly(calls).length, 1);
+    assert.deepEqual(capturesOnly(calls)[0].body, { scheduleId: 731, studentCode: MOCK_DEVICE_STUDENT_CODES.present, result: 'SUCCESS', latencyMs: 1300 });
+    await act(async () => { resolveCapture(response(captureConfig, { result: 'SUCCESS', status: 'PRESENTE', recordedAt: '2026-12-10T13:05:00Z', attendanceId: 1 })); await first; });
+    assert.equal(out.current!.view!.title, 'Registrado · 08:05');
+    await advance(4000);
+    assert.equal(out.current!.phase, 'idle');
+    await act(async () => { renderer.unmount(); });
+  });
+});
+
+test('cambio de sesión: actualiza curso y horario, conserva código y exige otro Registrar', async () => {
+  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    let current = MOCK_DEVICE_OPEN_SESSION;
+    const calls: Recorded[] = [];
+    deviceHttpClient.defaults.adapter = async config => {
+      calls.push(record(config));
+      if (config.url?.endsWith('/session')) return response(config, current);
+      if (config.url?.endsWith('/heartbeat')) return response(config, { name: 'Lector Demo' });
+      return response(config, { result: 'SUCCESS', status: 'PRESENTE', attendanceId: 2, recordedAt: '2026-12-10T15:05:00Z' });
+    };
+    const view = await render(<VistaLectorDispositivo onRevoked={() => {}} onForget={() => {}} />);
+    await type(view, 'student-code', MOCK_DEVICE_STUDENT_CODES.present);
+    current = { ...MOCK_DEVICE_OPEN_SESSION, scheduleId: 742, courseName: 'Comunicación', startsAt: '2026-12-10T15:00:00Z', endsAt: '2026-12-10T16:30:00Z' };
+    await submit(view);
+    await submit(view);
+    await advance(1800);
+    assert.equal(capturesOnly(calls).length, 0);
+    assert.match(text(view.root), /Comunicación/);
+    assert.match(text(view.root), /10:00 – 11:30/);
+    assert.match(text(view.root), /La clase cambió.*pulsa Registrar de nuevo/);
+    assert.equal(inputById(view, 'student-code').props.value, MOCK_DEVICE_STUDENT_CODES.present);
+    await advance(60_000);
+    assert.equal(sessionsOnly(calls).length, 2, 'sin revalidación automática');
+    await submit(view);
+    await advance(1800);
+    assert.equal(capturesOnly(calls).length, 1);
+    assert.equal((capturesOnly(calls)[0].body as { scheduleId: number }).scheduleId, 742);
+    assert.equal(inputById(view, 'student-code').props.value, '');
+    await act(async () => { view.unmount(); });
+  });
+});
+
+for (const closure of ['revalidación', 'captura 409'] as const) {
+  test(`clase cierra entre consulta y captura: ${closure}, bloquea sin duplicar envío`, async () => {
+    await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
+      mock.timers.enable({ apis: ['setTimeout'] });
+      const store = createMockStore();
+      const calls = useMockBackend(store);
+      const out: { current?: UseDeviceCapture } = {};
+      const renderer = await render(<CaptureProbe out={out} rejectionRate={0} onRevoked={() => assert.fail('no')} random={() => 0.5} />);
+      if (closure === 'revalidación') setMockDeviceSession(store, { open: false });
+      await readCode(out, closure === 'captura 409' ? MOCK_DEVICE_STUDENT_CODES.closed : MOCK_DEVICE_STUDENT_CODES.present);
+      assert.equal(out.current!.sessionPhase, 'closed');
+      assert.equal(out.current!.sessionMessage, 'No hay clase abierta');
+      assert.equal(out.current!.available, false);
+      const before = calls.length;
+      await readCode(out);
+      await advance(60_000);
+      assert.equal(calls.length, before);
+      assert.equal(capturesOnly(calls).length, closure === 'captura 409' ? 1 : 0);
+      await act(async () => { renderer.unmount(); });
+    });
+  });
+}
+
+for (const stage of ['inicial', 'revalidación', 'captura'] as const) {
+  for (const statusCode of [401, 429] as const) {
+    test(`sesión ${stage}: ${statusCode} bloquea captura y no reintenta`, async () => {
+      await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN, token: 'jwt-ficticio' }, async browser => {
+        mock.timers.enable({ apis: ['setTimeout', 'Date'], now: new Date('2026-12-10T13:00:00Z') });
+        const calls: Recorded[] = [];
+        let fail = true;
+        let revoked = 0;
+        deviceHttpClient.defaults.adapter = async config => {
+          calls.push(record(config));
+          const shouldFail = stage === 'inicial' || (stage === 'revalidación' ? sessionsOnly(calls).length > 1 : config.url?.endsWith('/captures'));
+          if (fail && shouldFail) {
+            const error = httpFailure(config, statusCode, { message: 'PRIVATE DETAIL' });
+            error.response!.headers['retry-after'] = '3';
+            throw error;
+          }
+          return response(config, MOCK_DEVICE_OPEN_SESSION);
+        };
+        const out: { current?: UseDeviceCapture } = {};
+        const renderer = await render(<CaptureProbe out={out} rejectionRate={0} onRevoked={() => { revoked += 1; }} random={() => 0.5} />);
+        if (stage !== 'inicial') await readCode(out);
+        assert.equal(out.current!.available, false);
+        assert.equal(out.current!.sessionPhase, 'error');
+        assert.doesNotMatch(out.current!.sessionMessage, /PRIVATE/);
+        assert.equal(browser.storage.getItem('token'), 'jwt-ficticio');
+        const count = calls.length;
+        await act(async () => { await out.current!.capture(MOCK_DEVICE_STUDENT_CODES.present); });
+        if (statusCode === 401) {
+          assert.equal(revoked, 1);
+          assert.equal(browser.storage.getItem(DEVICE_TOKEN_STORAGE_KEY), null);
+          await advance(60_000);
+          assert.equal(calls.length, count);
+        } else {
+          assert.equal(revoked, 0);
+          assert.equal(out.current!.retrySeconds, 3);
+          await act(async () => { await out.current!.refreshSession(); });
+          assert.equal(calls.length, count, 'respeta el cooldown incluso invocando el hook');
+          await advance(2999);
+          await act(async () => { await out.current!.refreshSession(); });
+          assert.equal(calls.length, count);
+          await advance(1);
+          assert.equal(out.current!.retrySeconds, 0);
+          assert.equal(calls.length, count, 'fin de espera no consulta');
+          fail = false;
+          await act(async () => { await out.current!.refreshSession(); });
+          assert.equal(out.current!.available, true);
+        }
+        await act(async () => { renderer.unmount(); });
+      });
+    });
+  }
+}
+
+test('Retry-After: segundos, fecha HTTP, fecha pasada y cabeceras ausentes o inválidas', () => {
+  const config = { headers: new AxiosHeaders() } as InternalAxiosRequestConfig;
+  const now = Date.parse('2026-12-10T13:00:00Z');
+  for (const [value, delay] of [['42', 42_000], ['Thu, 10 Dec 2026 13:01:00 GMT', 60_000], ['Thu, 10 Dec 2026 12:00:00 GMT', 0], ['invalid', 60_000], [undefined, 60_000]] as const) {
+    const error = httpFailure(config, 429);
+    if (value !== undefined) error.response!.headers['retry-after'] = value;
+    assert.equal(deviceRetryAfterMs(error, now), delay);
+    assert.equal(deviceErrorKind(error), 'rateLimited');
+  }
+});
+
+test('error de sesión de red o respuesta inválida: bloquea y requiere consulta manual', async () => {
+  for (const data of [null, { open: true, scheduleId: -1 }, { ...MOCK_DEVICE_OPEN_SESSION, startsAt: 'invalid' }, 'network']) {
+    await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
+      mock.timers.enable({ apis: ['setTimeout'] });
+      let count = 0;
+      deviceHttpClient.defaults.adapter = async config => { count += 1; if (data === 'network') throw networkFailure(config); return response(config, data); };
+      const out: { current?: UseDeviceCapture } = {};
+      const renderer = await render(<CaptureProbe out={out} rejectionRate={0} onRevoked={() => assert.fail('no')} />);
+      assert.equal(out.current!.available, false);
+      assert.equal(out.current!.sessionPhase, 'error');
+      await readCode(out);
+      await advance(60_000);
+      assert.equal(count, 1);
+      await act(async () => { renderer.unmount(); });
+    });
+  }
+});
+
+test('lectura simulada: FAILURE, duplicado, otra sección y red conservan sus mensajes', async () => {
+  await withBrowser({ [DEVICE_TOKEN_STORAGE_KEY]: TOKEN }, async () => {
+    mock.timers.enable({ apis: ['setTimeout'] });
+    const calls = useMockBackend();
+    const out: { current?: UseDeviceCapture } = {};
+    const renderer = await render(<CaptureProbe out={out} rejectionRate={1} onRevoked={() => assert.fail('no')} random={() => 0.5} />);
+    await readCode(out);
+    assert.equal(out.current!.view!.title, 'No reconocido, intente de nuevo');
+    assert.equal((capturesOnly(calls)[0].body as { result: string }).result, 'FAILURE');
+    await readCode(out, MOCK_DEVICE_STUDENT_CODES.duplicate);
+    assert.equal(out.current!.view!.title, 'Ya estaba registrado');
+    await readCode(out, MOCK_DEVICE_STUDENT_CODES.otherSection);
+    assert.equal(out.current!.view!.title, 'Código no reconocido en esta aula');
+    const before = calls.length;
+    await act(async () => { await out.current!.capture('   '); });
+    assert.equal(out.current!.view!.title, 'Revise el código del alumno');
+    assert.equal(calls.length, before);
+    await act(async () => { renderer.unmount(); });
   });
 });

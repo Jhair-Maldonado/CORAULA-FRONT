@@ -15,6 +15,23 @@ const nextConfig = {
     ];
   },
 
+  // DECISION(#183, D7): cabeceras solo para la pantalla del lector (/dispositivo), que guarda una credencial portadora en el
+  // navegador: sin caché, sin Referer, sin framing y sin cámara. Coordinado con FRONT #219 (cabeceras globales), que no debe
+  // sobrescribirlas. `camera=()` se declara aquí porque el lector no usa cámara (D4: sin QR).
+  async headers() {
+    return [
+      {
+        source: '/dispositivo/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store' },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Permissions-Policy', value: 'camera=()' },
+        ],
+      },
+    ];
+  },
+
   images: {
     remotePatterns: [
       {

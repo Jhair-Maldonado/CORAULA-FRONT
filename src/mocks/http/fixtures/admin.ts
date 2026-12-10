@@ -10,7 +10,7 @@ import { isRealDay } from '@/lib/limaClock';
 import type { EvaluationCriterion } from '@/types/evaluationApi';
 import type { JustificationDecisionRequest } from '@/types/guardianJustificationsApi';
 import {
-  activeManualCriteria, attendanceStatus, hasSession, limaDayOf, mockJustificationAttachmentUrl, sectionStudents, studentFullName, teacherUserId, SCHOOL_DAYS,
+  activeManualCriteria, attendanceStatus, hasSession, limaDayOf, mockDeviceToken, mockJustificationAttachmentUrl, sectionStudents, studentFullName, teacherUserId, SCHOOL_DAYS,
   type MockScheduleBlock, type MockStore, type MockTeacher,
 } from './shared';
 import { graduationRoutes } from './egreso';
@@ -563,7 +563,7 @@ const academicRoutes: MockRoute[] = [
         pairedAt: store.now().toISOString(), revokedAt: null, lastHeartbeat: null, online: false,
       };
       store.attendanceDevices.push(device);
-      return ok({ device: { ...device }, deviceToken: `MOCK-TOKEN-NO-REAL-${device.id}` }, 201, { 'Cache-Control': 'no-store' });
+      return ok({ device: { ...device }, deviceToken: mockDeviceToken(device.id) }, 201, { 'Cache-Control': 'no-store' });
     },
   },
   {

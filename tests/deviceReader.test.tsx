@@ -57,6 +57,14 @@ interface Browser {
   setVisibility: (state: 'visible' | 'hidden') => void;
 }
 
+/**
+ * Entradas de consola emitidas por la aplicación. Excluye solo los `ExperimentalWarning` que Node 22 imprime
+ * al activar `mock.timers`; no son de la aplicación y en versiones más nuevas de Node ya no aparecen.
+ */
+function appLogs(browser: Browser): unknown[][] {
+  return browser.logs.filter(entry => !entry.some(arg => String(arg).includes('ExperimentalWarning')));
+}
+
 /** `window`, `document`, `localStorage` y consola simulados. Restaura todo al terminar y descarta cualquier credencial en prueba. */
 async function withBrowser(initial: Record<string, string>, run: (browser: Browser) => Promise<void>): Promise<void> {
   const names = ['window', 'document', 'localStorage', 'sessionStorage', 'self'];
@@ -241,7 +249,7 @@ test('la credencial no aparece en URL, consola, errores ni en la pantalla', asyn
     const everything = JSON.stringify([calls.map(c => [c.url, c.body]), browser.logs, titles, text(renderer.root)]);
     assert.equal(everything.includes(TOKEN), false);
     assert.equal(everything.includes('PRIVATE'), false);
-    assert.equal(browser.logs.length, 0, 'nada en la consola: ' + JSON.stringify(browser.logs).slice(0, 300));
+    assert.equal(appLogs(browser).length, 0, 'nada en la consola: ' + JSON.stringify(appLogs(browser)).slice(0, 300));
     await act(async () => { renderer.unmount(); });
   });
 });
@@ -632,7 +640,7 @@ test('lector: activando, listo, leyendo, éxito y limpieza; el nombre del alumno
     // El selector de tasa existe fuera de PRODUCCIÓN y arranca en 1 %.
     const select = view.root.findAll(node => node.type === 'select' && node.props.id === 'rejection-rate')[0];
     assert.equal(select.props.value, 0.01);
-    assert.equal(browser.logs.length, 0);
+    assert.equal(appLogs(browser).length, 0, 'nada en la consola: ' + JSON.stringify(appLogs(browser)).slice(0, 300));
     await act(async () => { view.unmount(); });
   });
 });

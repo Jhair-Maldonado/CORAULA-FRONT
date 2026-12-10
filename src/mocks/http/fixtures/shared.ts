@@ -477,6 +477,13 @@ function seedSecurityAlerts(): SecurityAlertResponse[] {
   ];
 }
 
+/**
+ * Código de dispositivo ficticio de 43 caracteres (el formato real de `X-Device-Token`, FRONT #183): `MOCK-TOKEN-NO-REAL-` y el id
+ * con ceros a la izquierda. Es derivado, así que cada dispositivo del store (sembrado o emparejado) ya tiene su código: activo si el
+ * dispositivo está ACTIVE y revocado si está REVOKED.
+ */
+export const mockDeviceToken = (deviceId: number): string => `MOCK-TOKEN-NO-REAL-${String(deviceId).padStart(24, '0')}`;
+
 /** Tres dispositivos ficticios: activo conectado, activo sin señal (último latido hace 10 min) y revocado. El usuario 1 es el administrador simulado. */
 function seedAttendanceDevices(now: Date): AttendanceDeviceResponse[] {
   const ago = (seconds: number) => new Date(now.getTime() - seconds * 1000).toISOString();

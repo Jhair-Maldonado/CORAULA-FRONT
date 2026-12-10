@@ -54,7 +54,7 @@ No se muestran métricas en Dirección (D4). El endpoint `GET /management/sectio
 - Permisos (`src/config/permissions.ts`): `attendanceDevice.manage` [ADMINISTRADOR] con los tres endpoints y `attendanceMetrics.read` [DOCENTE]. La matriz de pruebas (`tests/fixtures/permisos-matriz.yaml`, @5811a18) no cambió.
 
 ## Mocks temporales
-`src/mocks/http/fixtures/shared.ts` siembra tres dispositivos ficticios (activo conectado, activo sin señal, revocado). `fixtures/admin.ts` responde la lista, el alta (código ficticio `MOCK-TOKEN-NO-REAL-<id>`, `Cache-Control: no-store`, 400 y 404) y la revocación en memoria (idempotente, 404). `fixtures/docente.ts` responde las métricas: horario 401 con 12 lecturas fuera de meta, 402 sin lecturas y el resto dentro de meta; además 400, 403 (curso de otro docente), 404 y 409 (fecha sin clase).
+`src/mocks/http/fixtures/shared.ts` siembra tres dispositivos ficticios (activo conectado, activo sin señal, revocado). `fixtures/admin.ts` responde la lista, el alta (código ficticio de 43 caracteres `MOCK-TOKEN-NO-REAL-` + id con ceros (`mockDeviceToken`, FRONT #183), `Cache-Control: no-store`, 400 y 404) y la revocación en memoria (idempotente, 404). `fixtures/docente.ts` responde las métricas: horario 401 con 12 lecturas fuera de meta, 402 sin lecturas y el resto dentro de meta; además 400, 403 (curso de otro docente), 404 y 409 (fecha sin clase).
 
 ## Decisiones técnicas
 - DECISION(#184): la conexión usa `online` del backend (ACTIVE y último latido en los últimos 90 s). El cliente no recalcula con su reloj. El futuro endpoint del docente para el indicador del lector usará el mismo umbral de 90 s, no el de 2 minutos de la especificación anterior (comentario DECISION en `attendanceDevicesAdapter.ts`).

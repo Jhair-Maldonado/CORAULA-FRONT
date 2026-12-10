@@ -17,6 +17,16 @@ export const CHANGE_PASSWORD_ROUTE = '/cambiar-contrasena';
 /** Pantalla obligatoria de aceptación de la política de uso del personal (FRONT #200). */
 export const USAGE_POLICY_ROUTE = '/politica-de-uso';
 
+/**
+ * Pantalla pública del lector simulado (FRONT #183). Fuera de los portales: no usa la sesión de usuario, así que las barreras
+ * globales (cambio de contraseña, política de uso) no deben redirigirla aunque haya un usuario autenticado en el mismo navegador.
+ */
+export const DEVICE_ROUTE = '/dispositivo';
+
+/** `pathname` es la pantalla del lector o una subruta suya. */
+export const isDeviceRoute = (pathname: string | null | undefined): boolean =>
+  typeof pathname === 'string' && (pathname === DEVICE_ROUTE || pathname.startsWith(`${DEVICE_ROUTE}/`));
+
 /** Portal de inicio de cada rol autenticado. */
 export function portalPathForRole(role: BackendRole | null): string {
   if (role === 'ADMINISTRADOR' || role === 'DIRECTIVO') return '/administrador';

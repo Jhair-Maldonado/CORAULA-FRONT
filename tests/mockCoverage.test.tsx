@@ -20,6 +20,10 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SERVICES = path.join(ROOT, 'src', 'services');
 const METHODS: readonly MockMethod[] = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'];
 const PARAM = ':param';
+/** Clientes cuyas llamadas se extraen: el de usuario y el del canal del dispositivo (FRONT #183). */
+const DEVICE_OR_USER_CLIENTS = new Set(['httpClient', 'deviceHttpClient']);
+/** Rutas del canal del dispositivo: se autentican con `X-Device-Token`, no con roles de usuario. */
+const isDeviceRoute = (route: string) => route.startsWith('/v1/devices/');
 /** Mínimo de llamadas esperadas: si baja, la extracción dejó de leer los services. */
 const MIN_EXTRACTED_CALLS = 100;
 
@@ -153,7 +157,7 @@ function extractServiceCalls(): { calls: ExtractedCall[]; problems: string[] } {
 
   for (const sourceFile of program.getSourceFiles().filter(file => path.resolve(file.fileName).startsWith(SERVICES + path.sep))) {
     const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.expression.getText() === 'httpClient'
+      if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && DEVICE_OR_USER_CLIENTS.has(node.expression.expression.getText())
         && METHODS.includes(node.expression.name.text.toUpperCase() as MockMethod) && node.arguments[0]) {
         const where = `${path.relative(ROOT, sourceFile.fileName).replaceAll('\\', '/')}:${sourceFile.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
         try {
@@ -180,6 +184,11 @@ test('cobertura del MOCK: toda llamada httpClient de src/services tiene ruta sim
   assert.deepEqual(problems, [], `Llamadas no evaluables:\n${problems.join('\n')}`);
   assert.ok(calls.length >= MIN_EXTRACTED_CALLS, `Se extrajeron ${calls.length} llamadas (mínimo ${MIN_EXTRACTED_CALLS}): la extracción no está leyendo los services.`);
 
+  for (const route of ['/v1/devices/heartbeat', '/v1/devices/attendance/captures']) {
+    assert.ok(calls.some(call => call.method === 'POST' && call.route === route), `el extractor debe leer deviceHttpClient.post(${route})`);
+    assert.ok(findMockRoute('POST', route), `falta el mock de ${route}`);
+  }
+
   const byKey = new Map<string, ExtractedCall & { places: string[] }>();
   for (const call of calls) {
     const key = keyOf(call.method, call.route);
@@ -194,7 +203,7 @@ test('cobertura del MOCK: toda llamada httpClient de src/services tiene ruta sim
   assert.ok(uncovered.length === 0,
     `Rutas de services sin mock ni excepción (agrega la ruta en src/mocks/http/fixtures/ o una excepción con motivo):\n${uncovered.map(c => `  ${c.method} ${c.route}  (${c.places.join(', ')})`).join('\n')}`);
 
-  const withoutRoles = [...byKey.values()].filter(call => hasMock(call) && !call.route.startsWith('/v1/auth/')
+  const withoutRoles = [...byKey.values()].filter(call => hasMock(call) && !call.route.startsWith('/v1/auth/') && !isDeviceRoute(call.route)
     && !findMockRoute(call.method, call.route.replaceAll(PARAM, '1'))!.roles);
   assert.deepEqual(withoutRoles.map(c => keyOf(c.method, c.route)), [], 'Rutas simuladas fuera de /v1/auth sin `roles`: declara los roles del @PreAuthorize del backend.');
 
